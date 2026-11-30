@@ -452,11 +452,11 @@ function PasskeysPage() {
                           Active
                         </span>
 
-                        {passkey.transports.length > 0 && (
-                          <span className="passkey-transport">
-                            {passkey.transports.join(', ')}
-                          </span>
-                        )}
+                        {(passkey.transports || []).length > 0 && (
+  <span className="passkey-transport">
+    {passkey.transports.join(', ')}
+  </span>
+)}
                       </div>
                     </div>
 
