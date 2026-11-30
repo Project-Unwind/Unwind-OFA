@@ -2626,6 +2626,100 @@ async function renamePasskey(req: Request, res: Response) {
   }
 }
 
+async function revokePasskey(req: Request, res: Response) {
+  const userId = req.authUserId;
+  const credentialId = req.params.credentialId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  if (
+    typeof credentialId !== 'string' ||
+    credentialId.length === 0 ||
+    credentialId.length > 1024
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid passkey credential ID.',
+    });
+  }
+
+  try {
+    const { data, error } = await supabase.rpc(
+      'revoke_ofa_passkey',
+      {
+        p_user_id: userId,
+        p_credential_id: credentialId,
+      }
+    );
+
+    if (error) {
+      console.error('Passkey revocation failed:', error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to revoke your passkey.',
+      });
+    }
+
+    const result = data as {
+      success?: boolean;
+      code?: string;
+      remainingPasskeys?: number;
+    } | null;
+
+    if (!result?.success) {
+      if (result?.code === 'LAST_PASSKEY') {
+        return res.status(409).json({
+          success: false,
+          code: 'LAST_PASSKEY',
+          message:
+            'Register another passkey before revoking this one.',
+        });
+      }
+
+      if (result?.code === 'PASSKEY_NOT_FOUND') {
+        return res.status(404).json({
+          success: false,
+          message: 'Passkey not found.',
+        });
+      }
+
+      if (result?.code === 'USER_NOT_FOUND') {
+        return res.status(404).json({
+          success: false,
+          message: 'Account not found.',
+        });
+      }
+
+      return res.status(400).json({
+        success: false,
+        message: 'Unable to revoke this passkey.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Passkey revoked successfully.',
+      remainingPasskeys: result.remainingPasskeys,
+    });
+  } catch (error) {
+    console.error(
+      'Passkey revocation error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while revoking your passkey.',
+    });
+  }
+}
+
 export {
   registerOptions,
   registerVerify,
@@ -2645,5 +2739,5 @@ export {
   completeRecovery,
   listPasskeys,
   renamePasskey,
-
+  revokePasskey,
 };

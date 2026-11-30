@@ -1,4 +1,3 @@
-
 import express, {
   type Request,
   type Response,
@@ -26,6 +25,7 @@ import {
   completeRecovery,
   listPasskeys,
   renamePasskey,
+  revokePasskey,
 } from '../controllers/authController';
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
 
@@ -223,6 +223,17 @@ const recoveryCompletionLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const passkeyRevokeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many passkey revocation attempts. Please try again later.',
+  },
+});
+
 router.post(
   '/recovery/passkey/options',
   requireTrustedOrigin,
@@ -292,6 +303,14 @@ router.patch(
   requireAuthenticatedSession,
   passkeyRenameLimiter,
   renamePasskey
+);
+
+router.delete(
+  '/passkeys/:credentialId',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  passkeyRevokeLimiter,
+  revokePasskey
 );
 
 export default router;
