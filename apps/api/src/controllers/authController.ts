@@ -1352,6 +1352,217 @@ async function logout(req: Request, res: Response) {
   }
 }
 
+// --------------------------------------------------
+// SESSION MANAGEMENT
+// --------------------------------------------------
+
+async function listSessions(req: Request, res: Response) {
+  const userId = req.authUserId;
+  const sessionToken = getSessionToken(req);
+
+  if (!userId || !sessionToken) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  try {
+    const currentTokenHash = createHash('sha256')
+      .update(sessionToken)
+      .digest('hex');
+
+    const now = new Date().toISOString();
+
+    const { data: sessions, error } = await supabase
+      .from('ofa_sessions')
+      .select(
+        'id, token_hash, created_at, last_used_at, expires_at'
+      )
+      .eq('user_id', userId)
+      .is('revoked_at', null)
+      .gt('expires_at', now)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Session listing failed:', error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve your active sessions.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      sessions: (sessions || []).map((session) => ({
+        id: session.id,
+        createdAt: session.created_at,
+        lastUsedAt: session.last_used_at,
+        expiresAt: session.expires_at,
+        isCurrent: session.token_hash === currentTokenHash,
+      })),
+    });
+  } catch (error) {
+    console.error(
+      'Session listing error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while retrieving sessions.',
+    });
+  }
+}
+
+async function revokeSession(req: Request, res: Response) {
+  const userId = req.authUserId;
+  const sessionToken = getSessionToken(req);
+  const sessionId = z.string().uuid().safeParse(req.params.sessionId);
+
+  if (!userId || !sessionToken) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  if (!sessionId.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid session identifier.',
+    });
+  }
+
+  try {
+    const currentTokenHash = createHash('sha256')
+      .update(sessionToken)
+      .digest('hex');
+
+    const { data: session, error: lookupError } = await supabase
+      .from('ofa_sessions')
+      .select('id, token_hash, expires_at')
+      .eq('id', sessionId.data)
+      .eq('user_id', userId)
+      .is('revoked_at', null)
+      .maybeSingle();
+
+    if (lookupError) {
+      console.error('Session lookup failed:', lookupError.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to locate the requested session.',
+      });
+    }
+
+    if (
+      !session ||
+      new Date(session.expires_at).getTime() <= Date.now()
+    ) {
+      return res.status(404).json({
+        success: false,
+        message: 'Active session not found.',
+      });
+    }
+
+    const { error: revokeError } = await supabase
+      .from('ofa_sessions')
+      .update({
+        revoked_at: new Date().toISOString(),
+      })
+      .eq('id', session.id)
+      .eq('user_id', userId)
+      .is('revoked_at', null);
+
+    if (revokeError) {
+      console.error('Session revocation failed:', revokeError.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to revoke this session.',
+      });
+    }
+
+    const revokedCurrentSession =
+      session.token_hash === currentTokenHash;
+
+    if (revokedCurrentSession) {
+      clearSessionCookie(res);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Session revoked successfully.',
+      revokedCurrentSession,
+    });
+  } catch (error) {
+    console.error(
+      'Session revocation error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while revoking the session.',
+    });
+  }
+}
+
+async function revokeAllSessions(req: Request, res: Response) {
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  try {
+    const { data: revokedSessions, error } = await supabase
+      .from('ofa_sessions')
+      .update({
+        revoked_at: new Date().toISOString(),
+      })
+      .eq('user_id', userId)
+      .is('revoked_at', null)
+      .gt('expires_at', new Date().toISOString())
+      .select('id');
+
+    if (error) {
+      console.error(
+        'All-session revocation failed:',
+        error.message
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to sign out of all devices.',
+      });
+    }
+
+    clearSessionCookie(res);
+
+    return res.status(200).json({
+      success: true,
+      message: 'You have been signed out of all devices.',
+      revokedCount: revokedSessions?.length || 0,
+    });
+  } catch (error) {
+    console.error(
+      'All-session revocation error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while signing out.',
+    });
+  }
+}
+
 async function emergencyLock(req: Request, res: Response) {
   const parsed = emergencyLockSchema.safeParse(req.body);
 
@@ -3066,4 +3277,7 @@ export {
   revokePasskey,
   addPasskeyOptions,
   verifyAddPasskey,
+  listSessions,
+  revokeSession,
+  revokeAllSessions,
 };

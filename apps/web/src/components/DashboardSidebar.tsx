@@ -17,6 +17,7 @@ import {
   AppWindow,
   CheckCircle2,
   Clock3,
+  Monitor,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -25,6 +26,7 @@ import './DashboardSidebar.css';
 const navigation = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Passkey Manager', href: '/dashboard/passkeys', icon: Fingerprint },
+  { label: 'Sessions', href: '/dashboard/sessions', icon: Monitor },
   { label: 'Security', href: '/dashboard/security', icon: ShieldCheck },
 ];
 

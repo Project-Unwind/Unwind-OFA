@@ -28,6 +28,9 @@ import {
   revokePasskey,
   addPasskeyOptions,
   verifyAddPasskey,
+  listSessions,
+  revokeSession,
+  revokeAllSessions,
 } from '../controllers/authController';
 
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
@@ -219,6 +222,47 @@ router.post(
 
 // Session management
 router.get('/session', getSession);
+
+router.post(
+  '/logout',
+  requireTrustedOrigin,
+  logout
+);
+
+const sessionManagementLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many session management requests. Please try again later.',
+  },
+});
+
+router.get(
+  '/sessions',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  sessionManagementLimiter,
+  listSessions
+);
+
+router.delete(
+  '/sessions/:sessionId',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  sessionManagementLimiter,
+  revokeSession
+);
+
+router.delete(
+  '/sessions',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  sessionManagementLimiter,
+  revokeAllSessions
+);
 
 router.post(
   '/logout',
