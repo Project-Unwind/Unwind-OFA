@@ -1906,11 +1906,14 @@ async function recoveryAuthenticationOptions(req: Request, res: Response) {
     } = await supabase
       .from('ofa_recovery_attempts')
       .select('id, user_id')
-      .eq('attempt_token_hash', attemptTokenHash)
-      .not('email_verified_at', 'is', null)
-      .is('passkey_verified_at', null)
-      .is('consumed_at', null)
-      .gt('expires_at', now)
+      .select('id, user_id')
+.eq('attempt_token_hash', attemptTokenHash)
+.not('email_verified_at', 'is', null)
+.is('passkey_verified_at', null)
+.is('recovery_code_verified_at', null)
+.is('recovery_code_hash', null)
+.is('consumed_at', null)
+.gt('expires_at', now)
       .maybeSingle();
 
     if (attemptError || !attempt) {
@@ -1926,19 +1929,18 @@ async function recoveryAuthenticationOptions(req: Request, res: Response) {
     } = await supabase
       .from('ofa_users')
       .select(
-        'id, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
-      )
+  'id, registration_completed_at, disabled_at, email_verified_at'
+)
       .eq('id', attempt.user_id)
       .maybeSingle();
 
     if (
-      userError ||
-      !user ||
-      !user.registration_completed_at ||
-      user.disabled_at ||
-      !user.email_verified_at ||
-      !user.emergency_locked_at
-    ) {
+  userError ||
+  !user ||
+  !user.registration_completed_at ||
+  user.disabled_at ||
+  !user.email_verified_at
+) {
       return res.status(400).json({
         success: false,
         message: 'This account cannot be recovered.',
@@ -2064,11 +2066,14 @@ async function verifyRecoveryPasskey(req: Request, res: Response) {
     } = await supabase
       .from('ofa_recovery_attempts')
       .select('id, user_id')
-      .eq('attempt_token_hash', attemptTokenHash)
-      .not('email_verified_at', 'is', null)
-      .is('passkey_verified_at', null)
-      .is('consumed_at', null)
-      .gt('expires_at', now)
+      .select('id, user_id')
+.eq('attempt_token_hash', attemptTokenHash)
+.not('email_verified_at', 'is', null)
+.is('passkey_verified_at', null)
+.is('recovery_code_verified_at', null)
+.is('recovery_code_hash', null)
+.is('consumed_at', null)
+.gt('expires_at', now)
       .maybeSingle();
 
     if (attemptError || !attempt) {
@@ -2109,19 +2114,18 @@ async function verifyRecoveryPasskey(req: Request, res: Response) {
     } = await supabase
       .from('ofa_users')
       .select(
-        'id, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
-      )
+  'id, registration_completed_at, disabled_at, email_verified_at'
+)
       .eq('id', attempt.user_id)
       .maybeSingle();
 
     if (
-      userError ||
-      !user ||
-      !user.registration_completed_at ||
-      user.disabled_at ||
-      !user.email_verified_at ||
-      !user.emergency_locked_at
-    ) {
+  userError ||
+  !user ||
+  !user.registration_completed_at ||
+  user.disabled_at ||
+  !user.email_verified_at
+) {
       return res.status(400).json({
         success: false,
         message: 'This account cannot be recovered.',
@@ -2320,41 +2324,66 @@ async function recoveryRegistrationOptions(req: Request, res: Response) {
     const now = new Date().toISOString();
 
     const { data: attempt, error: attemptError } = await supabase
-      .from('ofa_recovery_attempts')
-      .select('id, user_id, recovery_credential_id')
-      .eq('attempt_token_hash', attemptTokenHash)
-      .not('email_verified_at', 'is', null)
-      .or(
-  'passkey_verified_at.not.is.null,recovery_code_verified_at.not.is.null'
-)
-      .is('consumed_at', null)
-      .is('recovery_credential_id', null)
-      .gt('expires_at', now)
-      .maybeSingle();
+  .from('ofa_recovery_attempts')
+  .select(`
+    id,
+    user_id,
+    recovery_credential_id,
+    passkey_verified_at,
+    recovery_code_verified_at,
+    recovery_code_hash
+  `)
+  .eq('attempt_token_hash', attemptTokenHash)
+  .not('email_verified_at', 'is', null)
+  .is('consumed_at', null)
+  .is('recovery_credential_id', null)
+  .gt('expires_at', now)
+  .maybeSingle();
 
-    if (attemptError || !attempt) {
-      return res.status(400).json({
-        success: false,
-        message: 'Your recovery session is invalid, expired, or already used.',
-      });
-    }
+    const hasPasskeyProof =
+  attempt?.passkey_verified_at !== null &&
+  attempt?.passkey_verified_at !== undefined;
+
+const hasRecoveryCodeProof =
+  attempt?.recovery_code_verified_at !== null &&
+  attempt?.recovery_code_verified_at !== undefined &&
+  attempt?.recovery_code_hash !== null &&
+  attempt?.recovery_code_hash !== undefined;
+
+const hasValidExclusiveProof =
+  (
+    hasPasskeyProof &&
+    !hasRecoveryCodeProof &&
+    !attempt?.recovery_code_verified_at &&
+    !attempt?.recovery_code_hash
+  ) ||
+  (
+    !hasPasskeyProof &&
+    hasRecoveryCodeProof
+  );
+
+if (attemptError || !attempt || !hasValidExclusiveProof) {
+  return res.status(400).json({
+    success: false,
+    message: 'Your recovery session is invalid, expired, or already used.',
+  });
+}
 
     const { data: user, error: userError } = await supabase
       .from('ofa_users')
       .select(
-        'id, display_name, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
-      )
+  'id, display_name, registration_completed_at, disabled_at, email_verified_at'
+)
       .eq('id', attempt.user_id)
       .maybeSingle();
 
     if (
-      userError ||
-      !user ||
-      !user.registration_completed_at ||
-      user.disabled_at ||
-      !user.email_verified_at ||
-      !user.emergency_locked_at
-    ) {
+  userError ||
+  !user ||
+  !user.registration_completed_at ||
+  user.disabled_at ||
+  !user.email_verified_at
+) {
       return res.status(400).json({
         success: false,
         message: 'This account cannot be recovered.',
@@ -2458,24 +2487,50 @@ async function verifyRecoveryRegistration(req: Request, res: Response) {
     const now = new Date().toISOString();
 
     const { data: attempt, error: attemptError } = await supabase
-      .from('ofa_recovery_attempts')
-      .select('id, user_id, recovery_credential_id')
-      .eq('attempt_token_hash', attemptTokenHash)
-      .not('email_verified_at', 'is', null)
-      .or(
-  'passkey_verified_at.not.is.null,recovery_code_verified_at.not.is.null'
-)
-      .is('consumed_at', null)
-      .is('recovery_credential_id', null)
-      .gt('expires_at', now)
-      .maybeSingle();
+  .from('ofa_recovery_attempts')
+  .select(`
+    id,
+    user_id,
+    recovery_credential_id,
+    passkey_verified_at,
+    recovery_code_verified_at,
+    recovery_code_hash
+  `)
+  .eq('attempt_token_hash', attemptTokenHash)
+  .not('email_verified_at', 'is', null)
+  .is('consumed_at', null)
+  .is('recovery_credential_id', null)
+  .gt('expires_at', now)
+  .maybeSingle();
 
-    if (attemptError || !attempt) {
-      return res.status(400).json({
-        success: false,
-        message: 'Your recovery session is invalid, expired, or already used.',
-      });
-    }
+    const hasPasskeyProof =
+  attempt?.passkey_verified_at !== null &&
+  attempt?.passkey_verified_at !== undefined;
+
+const hasRecoveryCodeProof =
+  attempt?.recovery_code_verified_at !== null &&
+  attempt?.recovery_code_verified_at !== undefined &&
+  attempt?.recovery_code_hash !== null &&
+  attempt?.recovery_code_hash !== undefined;
+
+const hasValidExclusiveProof =
+  (
+    hasPasskeyProof &&
+    !hasRecoveryCodeProof &&
+    !attempt?.recovery_code_verified_at &&
+    !attempt?.recovery_code_hash
+  ) ||
+  (
+    !hasPasskeyProof &&
+    hasRecoveryCodeProof
+  );
+
+if (attemptError || !attempt || !hasValidExclusiveProof) {
+  return res.status(400).json({
+    success: false,
+    message: 'Your recovery session is invalid, expired, or already used.',
+  });
+}
 
     const { data: challengeRecord, error: challengeError } =
       await supabase
@@ -2503,19 +2558,18 @@ async function verifyRecoveryRegistration(req: Request, res: Response) {
     const { data: user, error: userError } = await supabase
       .from('ofa_users')
       .select(
-        'id, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
-      )
+  'id, registration_completed_at, disabled_at, email_verified_at'
+)
       .eq('id', attempt.user_id)
       .maybeSingle();
 
     if (
-      userError ||
-      !user ||
-      !user.registration_completed_at ||
-      user.disabled_at ||
-      !user.email_verified_at ||
-      !user.emergency_locked_at
-    ) {
+  userError ||
+  !user ||
+  !user.registration_completed_at ||
+  user.disabled_at ||
+  !user.email_verified_at
+) {
       return res.status(400).json({
         success: false,
         message: 'This account cannot be recovered.',
@@ -2526,11 +2580,12 @@ async function verifyRecoveryRegistration(req: Request, res: Response) {
 
     try {
       verification = await verifyRegistrationResponse({
-response: response as unknown as RegistrationResponseJSON,        expectedChallenge: challengeRecord.challenge,
-        expectedOrigin: webauthnConfig.expectedOrigin,
-        expectedRPID: webauthnConfig.rpID,
-        requireUserVerification: true,
-      });
+  response: response as unknown as RegistrationResponseJSON,
+  expectedChallenge: challengeRecord.challenge,
+  expectedOrigin: webauthnConfig.expectedOrigin,
+  expectedRPID: webauthnConfig.rpID,
+  requireUserVerification: true,
+});
     } catch (verificationError) {
       console.warn(
         'Replacement passkey verification rejected:',
