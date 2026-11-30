@@ -7,9 +7,6 @@ export const metadata = {
   title: 'Unwind OFA | One For All',
   description:
     'One identity. One secure vault. One connected Unwind ecosystem.',
-  icons: {
-    icon: '/favicon.svg',
-  },
 };
 
 export default function RootLayout({

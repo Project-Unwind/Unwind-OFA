@@ -23,6 +23,8 @@ import { useAuth } from '../context/AuthContext';
 
 import './DashboardSidebar.css';
 
+import Image from 'next/image';
+
 const navigation = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Passkey Manager', href: '/dashboard/passkeys', icon: Fingerprint },
@@ -130,8 +132,14 @@ export default function DashboardSidebar() {
           onClick={() => setMobileOpen(false)}
         >
           <span className="dashboard-brand-icon">
-            <Hexagon size={23} />
-          </span>
+  <Image
+    src="/unwind-ofa-logo.png"
+    alt="Unwind OFA"
+    width={42}
+    height={42}
+    priority
+  />
+</span>
 
           <span className="dashboard-brand-copy">
             <strong>UNWIND OFA</strong>

@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, ShieldCheck, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import Button from './Button';
 import './Navbar.css';
 
@@ -21,7 +22,13 @@ function Navbar() {
       <div className="ofa-navbar-inner">
         <Link href="/" className="ofa-brand" onClick={closeMenu}>
           <span className="ofa-brand-icon">
-            <ShieldCheck size={23} />
+            <Image
+              src="/unwind-ofa-logo.png"
+              alt="Unwind OFA golden key"
+              width={42}
+              height={42}
+              priority
+            />
           </span>
 
           <span className="ofa-brand-copy">

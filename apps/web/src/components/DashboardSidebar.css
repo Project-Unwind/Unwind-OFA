@@ -26,10 +26,17 @@
   height: 42px;
   flex-shrink: 0;
   place-items: center;
-  border: 1px solid #24564b;
-  border-radius: 13px;
-  background: #102820;
-  color: #16f5d0;
+  overflow: hidden;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.dashboard-brand-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .dashboard-brand-copy {
