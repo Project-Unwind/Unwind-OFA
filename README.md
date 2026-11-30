@@ -1,275 +1,317 @@
-# Unwind OFA
+<div align="center">
 
-### One For All. One For Auth.
+<h1>🔐 Unwind OFA</h1>
 
-**Unwind OFA** is a unified identity and security platform designed to provide secure authentication and account management across the Unwind ecosystem.
+<h3>One For Auth. One For All.</h3>
 
-It aims to bring identity management, password security, and application authentication together through a single platform.
+<p>
+A passkey-first identity and security platform that provides secure authentication and account management across the Unwind ecosystem.
+</p>
+
+<p>
+Built with <b>Next.js</b> ⚡ · <b>TypeScript</b> 🟦 · <b>WebAuthn</b> 🔑 · <b>Supabase</b> 🗄️
+</p>
+
+<p>
+<a href="#-overview">Overview</a> ·
+<a href="#-current-features">Features</a> ·
+<a href="#-tech-stack">Tech Stack</a> ·
+<a href="#-getting-started">Getting Started</a> ·
+<a href="#-roadmap">Roadmap</a>
+</p>
+
+</div>
 
 ---
 
-## Overview
+## 📚 Table of Contents
 
-Unwind OFA is being developed as the central identity provider for Unwind products.
+- [Overview](#-overview)
+- [Current Features](#-current-features)
+- [Tech Stack](#-tech-stack)
+- [Architecture](#-architecture)
+- [Getting Started](#-getting-started)
+- [Available Scripts](#-available-scripts)
+- [Security Principles](#-security-principles)
+- [Roadmap](#-roadmap)
+- [Contributing](#-contributing)
+- [Vision](#-vision)
+- [License](#-license)
+
+---
+
+## 🌟 Overview
+
+Unwind OFA brings identity management, credential security, and application authentication together on a single, privacy-focused platform. It is the central identity provider for Unwind products.
 
 The long-term vision consists of three major components:
 
-- **Unwind Identity** — Centralized identity management and Single Sign-On (SSO).
-- **Unwind Vault** — A zero-knowledge encrypted password manager.
-- **Unwind Connect** — An integration layer that allows other Unwind applications to authenticate users through OFA.
+| Component | Purpose | Status |
+|---|---|---|
+| 🪪 **Unwind Identity** | Centralized identity management and Single Sign-On (SSO) | 🚧 In progress |
+| 🔒 **Unwind Vault** | Zero-knowledge encrypted password manager | 🗓️ Planned |
+| 🔌 **Unwind Connect** | Integration layer that lets other Unwind apps authenticate users through OFA | 🗓️ Planned |
 
-The platform prioritizes passkey-based authentication, secure account recovery, and privacy-focused architecture.
-
-## Current Features
-
-### Authentication and Identity
-- Passkey-based account registration.
-- Passkey-based sign-in.
-- Passwordless authentication.
-- Email verification through secure verification links.
-- HTTP-only session cookies.
-- Session revocation and logout.
-
-### Passkey Security
-- WebAuthn-based authentication using SimpleWebAuthn.
-- Platform authenticator support.
-- User verification requirements.
-- Credential counter validation.
-- Secure passkey registration and verification.
-
-### Email Notifications
-- Email verification notifications.
-- Account registration confirmation.
-- Successful sign-in security notifications.
-- Emergency account lockdown links.
-
-### Emergency Account Protection
-- Emergency account lockdown through a secure email link.
-- Automatic revocation of active sessions.
-- Blocking authentication while an account is locked.
-
-### Account Recovery
-- Email ownership verification.
-- Verification of an existing passkey.
-- Replacement passkey registration.
-- Removal of previous passkeys after successful recovery.
-- Session revocation during recovery.
-- Generation of ten one-time recovery codes.
-- Secure storage of recovery-code hashes.
-
-**Note:** Recovery-code-based authentication for users who have lost all their passkeys is planned but not yet implemented.
+The platform prioritizes passkey-based authentication, secure account recovery, and a privacy-first architecture.
 
 ---
 
-## Technology Stack
+## ✨ Current Features
 
-| Component | Technology |
+### 🔑 Authentication and Identity
+
+- Passkey-based account registration and sign-in
+- Fully passwordless authentication
+- Email verification through secure verification links
+- HTTP-only session cookies
+- Session revocation and logout
+
+### 🛡️ Passkey Security
+
+- WebAuthn authentication powered by SimpleWebAuthn
+- Platform authenticator support
+- User verification enforcement
+- Credential counter validation to detect cloned authenticators
+- Server-side verification of registration and authentication responses
+
+### 📧 Email Notifications
+
+- Email verification
+- Account registration confirmation
+- Security notifications on successful sign-in
+- Emergency account lockdown links
+
+### 🚨 Emergency Account Protection
+
+- One-click account lockdown through a secure email link
+- Automatic revocation of all active sessions
+- Authentication blocked while an account is locked
+
+### 🔄 Account Recovery
+
+- Email ownership verification
+- Verification of an existing passkey
+- Replacement passkey registration
+- Removal of previous passkeys after successful recovery
+- Session revocation during recovery
+- Generation of ten one-time recovery codes
+- Recovery-code hashes stored securely (plaintext codes are never stored)
+
+> **📝 Note:** Recovery-code-based authentication for users who have lost all of their passkeys is planned but not yet implemented.
+
+---
+
+## 🧰 Tech Stack
+
+| Layer | Technology |
 |---|---|
-| Frontend | React |
-| Build Tool | Vite |
-| Backend | Node.js |
-| API Framework | Express.js |
-| Database | Supabase PostgreSQL |
-| Authentication | WebAuthn |
-| Passkey Library | SimpleWebAuthn |
-| Validation | Zod |
-| Security Headers | Helmet |
-| Email Service | Brevo |
-| Frontend Routing | React Router |
+| ⚡ Framework | Next.js |
+| 🟦 Language | TypeScript |
+| 🎨 UI | React (via Next.js) |
+| 🗄️ Database | Supabase PostgreSQL |
+| 🔑 Authentication | WebAuthn |
+| 📦 Passkey Library | SimpleWebAuthn |
+| ✅ Validation | Zod |
+| 📧 Email Service | Brevo |
 
-## Architecture
+---
 
-```text
-                 UNWIND OFA
-                      |
-          +-----------+-----------+
-          |                       |
-      FRONTEND                 BACKEND
-     React + Vite          Node.js + Express
-          |                       |
-          +-----------+-----------+
-                      |
-                SUPABASE
-                      |
-          +-----------+-----------+
-          |                       |
-       PostgreSQL          Secure Storage
-          |
-     OFA Database
-          |
-   +------+------+-------+
-   |             |       |
- Users       Passkeys  Sessions
-   |
- Recovery & Security
+## 🏗️ Architecture
+
+```mermaid
+flowchart TD
+    Client["Browser<br/>(Passkey / WebAuthn)"] --> Next["Next.js Application<br/>(TypeScript)"]
+    Next --> UI["UI Layer<br/>React Components"]
+    Next --> API["Server Layer<br/>Route Handlers"]
+    API --> Auth["Auth Services<br/>SimpleWebAuthn + Zod"]
+    API --> Mail["Brevo<br/>Transactional Email"]
+    API --> DB[("Supabase PostgreSQL")]
+    DB --> Users["Users"]
+    DB --> Passkeys["Passkeys"]
+    DB --> Sessions["Sessions"]
+    DB --> Recovery["Recovery and Security"]
 ```
 
-### Project Structure
+### 📁 Project Structure
 
 ```text
 Unwind-OFA/
-|
-+-- apps/
-|   |
-|   +-- web/
-|   |   +-- src/
-|   |   +-- public/
-|   |   +-- package.json
-|   |
-|   +-- api/
-|       +-- src/
-|       +-- package.json
-|
-+-- package.json
-+-- package-lock.json
-+-- README.md
+├── src/
+│   ├── app/            # Next.js routes, layouts, and API route handlers
+│   ├── components/     # Reusable UI components
+│   ├── lib/            # Supabase clients, WebAuthn helpers, email, utilities
+│   └── types/          # Shared TypeScript types
+├── public/             # Static assets
+├── .env.local          # Local environment variables (never committed)
+├── next.config.ts
+├── tsconfig.json
+├── package.json
+└── README.md
 ```
 
 ---
 
-## Getting Started
+## 🚀 Getting Started
 
-### Prerequisites
+### 📋 Prerequisites
 
-Install the following:
-
-- Node.js
+- [Node.js](https://nodejs.org/) (current LTS recommended)
 - npm
 - Git
-- A Supabase project
+- A [Supabase](https://supabase.com/) project
+- A [Brevo](https://www.brevo.com/) account with a verified sender email
 
-### 1. Clone the Repository
+### 1️⃣ Clone the Repository
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/Unwind-OFA.git
-
 cd Unwind-OFA
 ```
 
-### 2. Install Dependencies
+### 2️⃣ Install Dependencies
 
 ```bash
 npm install
 ```
 
-### 3. Configure Environment Variables
+### 3️⃣ Configure Environment Variables
 
-Create the following environment files.
-
-**Backend: `apps/api/.env`**
+Create a `.env.local` file in the project root:
 
 ```env
-PORT=4000
-FRONTEND_URL=http://localhost:3000
+# App
+NEXT_PUBLIC_APP_URL=http://localhost:3000
 
-SUPABASE_URL=your_supabase_url
+# Supabase
+NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
 SUPABASE_SECRET_KEY=your_supabase_secret_key
 
+# WebAuthn
 RP_NAME=Unwind OFA
 RP_ID=localhost
 EXPECTED_ORIGIN=http://localhost:3000
 
-
+# Email (Brevo)
 BREVO_API_KEY=your_brevo_api_key
 BREVO_SENDER_EMAIL=your_verified_sender_email
 BREVO_SENDER_NAME=Unwind OFA
 ```
 
-**Frontend: `apps/web/.env`**
+> **⚠️ Important:** Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser. Never give `SUPABASE_SECRET_KEY`, `BREVO_API_KEY`, or any other secret that prefix, and never commit environment files or credentials to version control.
 
-```env
-VITE_SUPABASE_URL=your_supabase_url
-VITE_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
-```
+### 4️⃣ Configure Supabase
 
-Never commit environment files, API keys, or other credentials to version control.
+1. Create a Supabase project.
+2. Apply the database schema and SQL functions required by the application.
+3. Keep the service-role (secret) key exclusively on the server.
 
-### 4. Configure Supabase
+The server uses the Supabase service-role client for privileged database operations.
 
-Create a Supabase project and apply the database schema and SQL functions required by the application.
-
-The backend uses the Supabase service-role client for privileged database operations. Keep its secret key exclusively on the server.
-
-### 5. Start the Development Servers
-
-Start the frontend:
+### 5️⃣ Start the Development Server
 
 ```bash
 npm run dev
 ```
 
-Start the backend in a separate terminal:
-
-```bash
-npm run dev:api
-```
-
-### 6. Open the Application
+### 6️⃣ Open the Application
 
 | Service | Local URL |
 |---|---|
-| Frontend | http://localhost:5173 |
-| Backend | http://localhost:4000 |
-| Health Check | http://localhost:4000/api/health |
+| 🌐 Application | http://localhost:3000 |
+
+> **💡 Tip:** WebAuthn requires a secure context. `localhost` is treated as secure for development, but production deployments must use HTTPS, and `RP_ID` and `EXPECTED_ORIGIN` must match your production domain.
 
 ---
 
-## Security Principles
+## 🧪 Available Scripts
 
-Unwind OFA is designed around the following principles:
+| Command | Description |
+|---|---|
+| `npm run dev` | 🛠️ Start the development server |
+| `npm run build` | 📦 Create an optimized production build |
+| `npm run start` | ▶️ Run the production build |
+| `npm run lint` | 🧹 Lint the codebase |
 
-1. **Passkey-first authentication** — Use WebAuthn instead of traditional passwords.
-2. **Privacy by design** — Minimize exposure of sensitive authentication data.
-3. **Secure sessions** — Protect session tokens using HTTP-only cookies.
-4. **Server-side verification** — Verify authentication challenges and credential responses on the backend.
-5. **Recovery protection** — Require multiple verification steps before replacing account credentials.
-6. **Emergency control** — Allow users to lock down compromised accounts.
-7. **Secret management** — Keep privileged keys and credentials out of frontend code.
+---
+
+## 🛡️ Security Principles
+
+1. 🔑 **Passkey-first authentication:** WebAuthn instead of traditional passwords.
+2. 🕵️ **Privacy by design:** Minimize exposure of sensitive authentication data.
+3. 🍪 **Secure sessions:** Session tokens are protected with HTTP-only cookies.
+4. ✅ **Server-side verification:** Challenges and credential responses are always verified on the server.
+5. 🔐 **Recovery protection:** Multiple verification steps are required before credentials are replaced.
+6. 🚨 **Emergency control:** Users can instantly lock down a compromised account.
+7. 🗝️ **Secret management:** Privileged keys and credentials never reach client-side code.
+8. 🟦 **Type-safe boundaries:** TypeScript and Zod validate data shapes at every trust boundary.
 
 The planned Unwind Vault will introduce a separate zero-knowledge encryption architecture. Identity authentication alone will not automatically unlock the password vault.
 
 ---
 
-## Roadmap
+## 🗺️ Roadmap
 
-### Completed
-- [x] Initial monorepo setup.
-- [x] Passkey-based registration.
-- [x] Passkey-based authentication.
-- [x] Email verification.
-- [x] Session management.
-- [x] Login security notifications.
-- [x] Emergency account lockdown.
-- [x] Existing-passkey account recovery.
-- [x] Replacement passkey registration.
-- [x] Recovery-code generation and secure storage.
+### ✅ Completed
 
-### Planned
-- [ ] Recovery using backup codes without an existing passkey.
-- [ ] Recovery code management interface.
-- [ ] OAuth 2.0 and OpenID Connect.
-- [ ] Single Sign-On for Unwind applications.
-- [ ] Unwind Connect integration SDK.
-- [ ] Zero-knowledge encrypted password vault.
-- [ ] Browser extension and autofill.
-- [ ] Advanced account security dashboard.
+- [x] Initial project setup
+- [x] Migration to Next.js and TypeScript
+- [x] Passkey-based registration
+- [x] Passkey-based authentication
+- [x] Email verification
+- [x] Session management
+- [x] Login security notifications
+- [x] Emergency account lockdown
+- [x] Existing-passkey account recovery
+- [x] Replacement passkey registration
+- [x] Recovery-code generation and secure storage
 
----
+### 🔜 Planned
 
-## Vision
-
-Unwind OFA aims to become the central identity and security layer for the entire Unwind ecosystem.
-
-Instead of managing separate accounts across different applications, users will eventually be able to access their Unwind services through one secure identity.
-
-**One identity. One secure ecosystem. One for all.**
+- [ ] Recovery using backup codes without an existing passkey
+- [ ] Recovery code management interface
+- [ ] OAuth 2.0 and OpenID Connect
+- [ ] Single Sign-On for Unwind applications
+- [ ] Unwind Connect integration SDK
+- [ ] Zero-knowledge encrypted password vault
+- [ ] Browser extension and autofill
+- [ ] Advanced account security dashboard
 
 ---
 
-## License
+## 🤝 Contributing
+
+Contributions, ideas, and security feedback are welcome.
+
+1. 🍴 Fork the repository and create a feature branch.
+2. ✍️ Make your changes with clear, focused commits.
+3. 🧪 Run `npm run lint` and `npm run build` before opening a pull request.
+4. 📬 Open a pull request describing what changed and why.
+
+**🔒 Found a security issue?** Please do not open a public issue. Contact the maintainers privately so it can be addressed responsibly.
+
+---
+
+## 🔭 Vision
+
+Unwind OFA aims to become the central identity and security layer for the entire Unwind ecosystem. Instead of managing separate accounts across different applications, users will access every Unwind service through one secure identity.
+
+<div align="center">
+
+**One identity. One secure ecosystem. One for all.** 🚀
+
+</div>
+
+---
+
+## 📄 License
 
 License information will be added when the project's licensing model is finalized.
 
 ---
 
-*Built as part of the Unwind ecosystem.*
+<div align="center">
+
+*Built with ❤️ as part of the Unwind ecosystem.*
+
+</div>
