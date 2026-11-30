@@ -74,78 +74,96 @@ function DashboardPage() {
     void loadPasskeys();
   }, [loadPasskeys]);
 
-  async function handleAddPasskey(): Promise<void> {
-    setIsAddingPasskey(true);
-    setPasskeyError('');
-    setPasskeyMessage('');
+async function handleAddPasskey(): Promise<void> {
+  setIsAddingPasskey(true);
+  setPasskeyError('');
+  setPasskeyMessage('');
+
+  try {
+    const optionsResponse = await fetch(
+      '/api/auth/passkeys/add/options',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+
+    const optionsData: ApiResponse = await optionsResponse.json();
+
+    if (
+      !optionsResponse.ok ||
+      !optionsData.success ||
+      !optionsData.challengeId ||
+      !optionsData.options
+    ) {
+      throw new Error(
+        optionsData.message || 'Unable to start passkey registration.'
+      );
+    }
+
+    let registrationResponse;
 
     try {
-      // Request registration options for the authenticated account.
-      const optionsResponse = await fetch(
-        '/api/auth/passkeys/add/options',
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        }
-      );
-
-      const optionsData: ApiResponse = await optionsResponse.json();
-
-      if (
-        !optionsResponse.ok ||
-        !optionsData.success ||
-        !optionsData.challengeId ||
-        !optionsData.options
-      ) {
-        throw new Error(
-          optionsData.message || 'Unable to start passkey registration.'
-        );
-      }
-
-      // Browser prompts the user to select an available authenticator.
-      // Google Password Manager can be selected in this prompt.
-      const registrationResponse = await startRegistration({
+      registrationResponse = await startRegistration({
         optionsJSON: optionsData.options,
       });
+    } catch (error: unknown) {
+      const errorName =
+        error instanceof Error ? error.name : '';
 
-      // Verify the new passkey with the API.
-      const verifyResponse = await fetch(
-        '/api/auth/passkeys/add/verify',
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            challengeId: optionsData.challengeId,
-            response: registrationResponse,
-          }),
-        }
-      );
-
-      const verifyData: ApiResponse = await verifyResponse.json();
-
-      if (!verifyResponse.ok || !verifyData.success) {
+      if (errorName === 'InvalidStateError') {
         throw new Error(
-          verifyData.message || 'Unable to register your new passkey.'
+          'This authenticator already has a passkey registered for Unwind OFA. ' +
+          'Choose a different authenticator or create a genuinely new passkey.'
         );
       }
 
-      setPasskeyMessage(
-        verifyData.message || 'Your new passkey was added successfully.'
-      );
+      if (errorName === 'NotAllowedError') {
+        throw new Error(
+          'Passkey registration was cancelled or timed out. Please try again.'
+        );
+      }
 
-      await loadPasskeys();
-    } catch (error: unknown) {
-      setPasskeyError(getErrorMessage(error));
-    } finally {
-      setIsAddingPasskey(false);
+      throw error;
     }
+
+    const verifyResponse = await fetch(
+      '/api/auth/passkeys/add/verify',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          challengeId: optionsData.challengeId,
+          response: registrationResponse,
+        }),
+      }
+    );
+
+    const verifyData: ApiResponse = await verifyResponse.json();
+
+    if (!verifyResponse.ok || !verifyData.success) {
+      throw new Error(
+        verifyData.message || 'Unable to register your new passkey.'
+      );
+    }
+
+    setPasskeyMessage(
+      verifyData.message || 'Your new passkey was added successfully.'
+    );
+
+    await loadPasskeys();
+  } catch (error: unknown) {
+    setPasskeyError(getErrorMessage(error));
+  } finally {
+    setIsAddingPasskey(false);
   }
+}
 
   async function handleSignOut(): Promise<void> {
     try {
