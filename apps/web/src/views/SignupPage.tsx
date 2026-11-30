@@ -6,6 +6,9 @@ import {
   ArrowLeft,
   ShieldCheck,
   Fingerprint,
+  MailCheck,
+  CheckCircle2,
+  Clock3,
 } from 'lucide-react';
 import { startRegistration } from '@simplewebauthn/browser';
 import './SignupPage.css';
@@ -138,7 +141,7 @@ function SignupPage() {
 
       setStep('complete');
       setMessage(
-        'Your Unwind OFA passkey has been registered successfully.'
+        'Your passkey has been registered successfully. Email verification is now required.'
       );
     } catch (registrationError: unknown) {
       console.error(
@@ -193,9 +196,9 @@ function SignupPage() {
 
         <div className="signup-heading">
           <span className="signup-eyebrow">
-            {step === 'details'
-              ? 'PASSWORDLESS REGISTRATION'
-              : 'PASSKEY SECURITY'}
+            {step === 'details' && 'PASSWORDLESS REGISTRATION'}
+            {step === 'passkey' && 'PASSKEY SECURITY'}
+            {step === 'complete' && 'EMAIL VERIFICATION REQUIRED'}
           </span>
 
           <h1>
@@ -213,7 +216,7 @@ function SignupPage() {
 
             {step === 'complete' && (
               <>
-                Welcome to <span>Unwind.</span>
+                One more step to <span>secure your account.</span>
               </>
             )}
           </h1>
@@ -226,7 +229,7 @@ function SignupPage() {
               "Register using your device's built-in authentication. Your device may use fingerprint recognition, Face ID, Windows Hello, or another supported screen-lock verification method."}
 
             {step === 'complete' &&
-              'Your Unwind OFA identity and passkey have been successfully registered.'}
+              'Your Unwind OFA passkey has been successfully registered. Verify your email address to activate your account.'}
           </p>
         </div>
 
@@ -325,20 +328,54 @@ function SignupPage() {
         )}
 
         {step === 'complete' && (
-          <div className="signup-success">
-            <ShieldCheck size={42} />
+          <div className="signup-success signup-verification-pending">
+            <MailCheck size={46} />
+
+            <h2>Verify your email address</h2>
 
             <p>
-              Your passkey is registered successfully.
-              Your public credential has been securely saved
-              by Unwind OFA.
+              Your passkey has been successfully registered
+              and your public credential has been securely
+              saved by Unwind OFA.
+            </p>
+
+            <div className="signup-verification-email">
+              <span>Email verification link sent to</span>
+              <strong>{email.trim().toLowerCase()}</strong>
+            </div>
+
+            <div className="signup-verification-status">
+              <div>
+                <CheckCircle2 size={19} />
+                <span>Passkey registered successfully</span>
+              </div>
+
+              <div>
+                <Clock3 size={19} />
+                <span>Email verification pending</span>
+              </div>
+            </div>
+
+            <div className="signup-verification-instructions">
+              <MailCheck size={24} />
+
+              <p>
+                Check your inbox and open the verification
+                link sent by Unwind OFA. You must verify your
+                email address before signing in to your account.
+              </p>
+            </div>
+
+            <p className="signup-verification-note">
+              If you cannot find the email, check your spam
+              or junk folder.
             </p>
 
             <Link
-              href="/login"
-              className="signup-submit-button"
+              href="/"
+              className="signup-text-button"
             >
-              Sign in with your passkey
+              Back to home
             </Link>
           </div>
         )}
@@ -352,7 +389,7 @@ function SignupPage() {
           </p>
         )}
 
-        {message && (
+        {message && step !== 'complete' && (
           <p className="signup-message" role="status">
             {message}
           </p>
