@@ -2495,6 +2495,56 @@ async function completeRecovery(req: Request, res: Response) {
   }
 }
 
+async function listPasskeys(req: Request, res: Response) {
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  try {
+    const { data: credentials, error } = await supabase
+      .from('ofa_passkey_credentials')
+      .select(
+        'credential_id, device_type, backed_up, transports, aaguid, created_at, last_used_at'
+      )
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      console.error('Passkey listing failed:', error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve your registered passkeys.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      passkeys: (credentials || []).map((credential) => ({
+        credentialId: credential.credential_id,
+        deviceType: credential.device_type,
+        backedUp: credential.backed_up,
+        transports: credential.transports || [],
+        aaguid: credential.aaguid,
+        createdAt: credential.created_at,
+        lastUsedAt: credential.last_used_at,
+      })),
+    });
+  } catch (error) {
+    console.error('Passkey listing error:', getErrorMessage(error));
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while retrieving passkeys.',
+    });
+  }
+}
+
 export {
   registerOptions,
   registerVerify,
@@ -2512,4 +2562,5 @@ export {
   recoveryRegistrationOptions,
   verifyRecoveryRegistration,
   completeRecovery,
+  listPasskeys,
 };

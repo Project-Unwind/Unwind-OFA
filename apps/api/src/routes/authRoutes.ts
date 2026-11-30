@@ -24,7 +24,9 @@ import {
   recoveryRegistrationOptions,
   verifyRecoveryRegistration,
   completeRecovery,
+  listPasskeys,
 } from '../controllers/authController';
+import { requireAuthenticatedSession } from '../middleware/authMiddleware';
 
 const router = express.Router();
 
@@ -263,6 +265,13 @@ router.post(
   requireTrustedOrigin,
   recoveryCompletionLimiter,
   completeRecovery
+);
+
+router.get(
+  '/passkeys',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  listPasskeys
 );
 
 export default router;
