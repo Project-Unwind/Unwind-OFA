@@ -2833,7 +2833,7 @@ async function listPasskeys(req: Request, res: Response) {
     const { data: credentials, error } = await supabase
       .from('ofa_passkey_credentials')
       .select(
-        'credential_id, device_type, backed_up, transports, aaguid, created_at, last_used_at'
+        'credential_id, label, device_type, backed_up, transports, aaguid, created_at, last_used_at'
       )
       .eq('user_id', userId)
       .order('created_at', { ascending: true });
@@ -2851,6 +2851,7 @@ async function listPasskeys(req: Request, res: Response) {
       success: true,
       passkeys: (credentials || []).map((credential) => ({
         credentialId: credential.credential_id,
+        label: credential.label ?? null,
         deviceType: credential.device_type,
         backedUp: credential.backed_up,
         transports: credential.transports || [],
