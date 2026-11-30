@@ -26,7 +26,10 @@ import {
   listPasskeys,
   renamePasskey,
   revokePasskey,
+  addPasskeyOptions,
+  verifyAddPasskey,
 } from '../controllers/authController';
+
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
 
 const router = express.Router();
@@ -42,8 +45,23 @@ function requireTrustedOrigin(
   next: NextFunction
 ): void {
   const requestOrigin = req.get('origin');
+  const referer = req.get('referer');
 
-  if (!requestOrigin || requestOrigin !== TRUSTED_FRONTEND_ORIGIN) {
+  let refererOrigin: string | null = null;
+
+  if (referer) {
+    try {
+      refererOrigin = new URL(referer).origin;
+    } catch {
+      refererOrigin = null;
+    }
+  }
+
+  const isTrusted =
+    requestOrigin === TRUSTED_FRONTEND_ORIGIN ||
+    (!requestOrigin && refererOrigin === TRUSTED_FRONTEND_ORIGIN);
+
+  if (!isTrusted) {
     res.status(403).json({
       success: false,
       message: 'Request origin is not allowed.',
@@ -54,6 +72,7 @@ function requireTrustedOrigin(
   next();
 }
 
+// Registration rate limiters
 const registrationOptionsLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 5,
@@ -89,6 +108,7 @@ router.post(
   verifyEmail
 );
 
+// Login rate limiters
 const loginOptionsLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 10,
@@ -111,6 +131,7 @@ const loginVerifyLimiter = rateLimit({
   },
 });
 
+// Emergency lock
 const emergencyLockLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -118,6 +139,7 @@ const emergencyLockLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Passkey management rate limiters
 const passkeyRenameLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
@@ -126,6 +148,39 @@ const passkeyRenameLimiter = rateLimit({
   message: {
     success: false,
     message: 'Too many passkey rename attempts. Please try again later.',
+  },
+});
+
+const passkeyRevokeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many passkey revocation attempts. Please try again later.',
+  },
+});
+
+const addPasskeyOptionsLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many passkey registration attempts. Please try again later.',
+  },
+});
+
+const addPasskeyVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many passkey verification attempts. Please try again later.',
   },
 });
 
@@ -165,8 +220,13 @@ router.post(
 // Session management
 router.get('/session', getSession);
 
-router.post('/logout', requireTrustedOrigin, logout);
+router.post(
+  '/logout',
+  requireTrustedOrigin,
+  logout
+);
 
+// Recovery rate limiters
 const recoveryStartLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -223,17 +283,7 @@ const recoveryCompletionLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-const passkeyRevokeLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: 'Too many passkey revocation attempts. Please try again later.',
-  },
-});
-
+// Recovery routes
 router.post(
   '/recovery/passkey/options',
   requireTrustedOrigin,
@@ -290,6 +340,7 @@ router.post(
   completeRecovery
 );
 
+// Passkey management
 router.get(
   '/passkeys',
   requireTrustedOrigin,
@@ -311,6 +362,22 @@ router.delete(
   requireAuthenticatedSession,
   passkeyRevokeLimiter,
   revokePasskey
+);
+
+router.post(
+  '/passkeys/add/options',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  addPasskeyOptionsLimiter,
+  addPasskeyOptions
+);
+
+router.post(
+  '/passkeys/add/verify',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  addPasskeyVerifyLimiter,
+  verifyAddPasskey
 );
 
 export default router;

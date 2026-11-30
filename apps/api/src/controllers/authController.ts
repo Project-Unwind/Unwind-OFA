@@ -118,6 +118,11 @@ const recoveryCompletionSchema = z.object({
   recoveryToken: z.string().min(40).max(100),
 });
 
+const addPasskeyVerifySchema = z.object({
+  challengeId: z.string().uuid(),
+  response: z.record(z.string(), z.unknown()),
+});
+
 async function deletePendingUser(userId: string): Promise<void> {
   try {
     await supabase
@@ -2495,6 +2500,325 @@ async function completeRecovery(req: Request, res: Response) {
   }
 }
 
+async function addPasskeyOptions(req: Request, res: Response) {
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  try {
+    // Confirm the authenticated account is still eligible.
+    const { data: user, error: userError } = await supabase
+      .from('ofa_users')
+      .select(
+        'id, display_name, email, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
+      )
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (
+      userError ||
+      !user ||
+      !user.registration_completed_at ||
+      user.disabled_at ||
+      !user.email_verified_at ||
+      user.emergency_locked_at
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account cannot register another passkey.',
+      });
+    }
+
+    // Retrieve this account's existing credentials.
+    const {
+      data: credentials,
+      error: credentialsError,
+    } = await supabase
+      .from('ofa_passkey_credentials')
+      .select('credential_id')
+      .eq('user_id', userId);
+
+    if (credentialsError) {
+      console.error(
+        'Existing passkey lookup failed:',
+        credentialsError.message
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve your existing passkeys.',
+      });
+    }
+
+    const options = await generateRegistrationOptions({
+      rpName: webauthnConfig.rpName,
+      rpID: webauthnConfig.rpID,
+
+      userID: Buffer.from(
+        user.id.replace(/-/g, ''),
+        'hex'
+      ),
+
+      userName: `ofa-${user.id}`,
+      userDisplayName: user.display_name,
+
+      attestationType: 'none',
+
+      authenticatorSelection: {
+        authenticatorAttachment: 'platform',
+        residentKey: 'required',
+        userVerification: 'required',
+      },
+
+      // Ask the authenticator not to create a duplicate
+      // credential that is already registered to this account.
+      excludeCredentials: (credentials || []).map(
+        (credential) => ({
+          id: credential.credential_id,
+        })
+      ),
+
+      timeout: 60000,
+    });
+
+    const expiresAt = new Date(
+      Date.now() + 5 * 60 * 1000
+    ).toISOString();
+
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .insert({
+        challenge: options.challenge,
+        user_id: userId,
+        ceremony: 'passkey_addition',
+        expires_at: expiresAt,
+      })
+      .select('id')
+      .single();
+
+    if (challengeError || !challengeRecord) {
+      console.error(
+        'Add-passkey challenge creation failed:',
+        challengeError?.message
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to start passkey registration.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      challengeId: challengeRecord.id,
+      options,
+    });
+  } catch (error) {
+    console.error(
+      'Add-passkey options error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to generate passkey registration options.',
+    });
+  }
+}
+
+async function verifyAddPasskey(req: Request, res: Response) {
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  const parsed = addPasskeyVerifySchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid passkey verification request.',
+    });
+  }
+
+  const { challengeId, response } = parsed.data;
+
+  try {
+    // Retrieve a challenge belonging to this authenticated user.
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .select(
+        'id, challenge, user_id, ceremony, expires_at, consumed_at'
+      )
+      .eq('id', challengeId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (
+      challengeError ||
+      !challengeRecord ||
+      challengeRecord.ceremony !== 'passkey_addition' ||
+      challengeRecord.consumed_at ||
+      new Date(challengeRecord.expires_at).getTime() <= Date.now()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Passkey registration challenge is invalid or expired.',
+      });
+    }
+
+    // Recheck account eligibility before accepting a new credential.
+    const {
+      data: user,
+      error: userError,
+    } = await supabase
+      .from('ofa_users')
+      .select(
+        'id, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
+      )
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (
+      userError ||
+      !user ||
+      !user.registration_completed_at ||
+      user.disabled_at ||
+      !user.email_verified_at ||
+      user.emergency_locked_at
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account cannot register another passkey.',
+      });
+    }
+
+    let verification;
+
+    try {
+      verification = await verifyRegistrationResponse({
+        response: response as unknown as RegistrationResponseJSON,
+        expectedChallenge: challengeRecord.challenge,
+        expectedOrigin: webauthnConfig.expectedOrigin,
+        expectedRPID: webauthnConfig.rpID,
+        requireUserVerification: true,
+      });
+    } catch (verificationError) {
+      console.warn(
+        'Additional passkey verification rejected:',
+        getErrorMessage(verificationError)
+      );
+
+      return res.status(400).json({
+        success: false,
+        message: 'Passkey verification failed. Please try again.',
+      });
+    }
+
+    if (
+      !verification.verified ||
+      !verification.registrationInfo
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Passkey registration was unsuccessful.',
+      });
+    }
+
+    const {
+      credential,
+      credentialDeviceType,
+      credentialBackedUp,
+      aaguid,
+    } = verification.registrationInfo;
+
+    if (
+      !credential ||
+      typeof credential.id !== 'string' ||
+      !credential.id ||
+      !credential.publicKey ||
+      !Number.isSafeInteger(credential.counter) ||
+      credential.counter < 0 ||
+      !['singleDevice', 'multiDevice'].includes(
+        credentialDeviceType
+      ) ||
+      typeof credentialBackedUp !== 'boolean'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid passkey credential.',
+      });
+    }
+
+    const transports = Array.isArray(credential.transports)
+      ? credential.transports
+      : [];
+
+    // Atomically consume the challenge and store the new credential.
+    const { error: completionError } = await supabase.rpc(
+      'complete_ofa_add_passkey',
+      {
+        p_challenge_id: challengeId,
+        p_user_id: userId,
+        p_credential_id: credential.id,
+
+        p_public_key: Buffer.from(
+          credential.publicKey
+        ).toString('base64url'),
+
+        p_counter: credential.counter,
+        p_transports: transports,
+        p_device_type: credentialDeviceType,
+        p_backed_up: credentialBackedUp,
+        p_aaguid: aaguid || null,
+      }
+    );
+
+    if (completionError) {
+      console.error(
+        'Additional passkey storage failed:',
+        completionError.message
+      );
+
+      return res.status(409).json({
+        success: false,
+        message:
+          'Unable to add this passkey. It may already be registered.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your additional passkey was registered successfully.',
+    });
+  } catch (error) {
+    console.error(
+      'Additional passkey verification error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected passkey registration error occurred.',
+    });
+  }
+}
+
 async function listPasskeys(req: Request, res: Response) {
   const userId = req.authUserId;
 
@@ -2544,7 +2868,6 @@ async function listPasskeys(req: Request, res: Response) {
     });
   }
 }
-
 
 async function renamePasskey(req: Request, res: Response) {
   const userId = req.authUserId;
@@ -2740,4 +3063,6 @@ export {
   listPasskeys,
   renamePasskey,
   revokePasskey,
+  addPasskeyOptions,
+  verifyAddPasskey,
 };
