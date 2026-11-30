@@ -25,6 +25,7 @@ import {
   verifyRecoveryRegistration,
   completeRecovery,
   listPasskeys,
+  renamePasskey,
 } from '../controllers/authController';
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
 
@@ -115,6 +116,17 @@ const emergencyLockLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
+});
+
+const passkeyRenameLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many passkey rename attempts. Please try again later.',
+  },
 });
 
 router.post(
@@ -272,6 +284,14 @@ router.get(
   requireTrustedOrigin,
   requireAuthenticatedSession,
   listPasskeys
+);
+
+router.patch(
+  '/passkeys/:credentialId',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  passkeyRenameLimiter,
+  renamePasskey
 );
 
 export default router;

@@ -2545,6 +2545,87 @@ async function listPasskeys(req: Request, res: Response) {
   }
 }
 
+
+async function renamePasskey(req: Request, res: Response) {
+  const userId = req.authUserId;
+  const { credentialId } = req.params;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  if (
+    typeof credentialId !== 'string' ||
+    credentialId.length === 0 ||
+    credentialId.length > 1024
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid passkey credential ID.',
+    });
+  }
+
+  const label =
+    typeof req.body?.label === 'string'
+      ? req.body.label.trim()
+      : '';
+
+  if (!label || label.length > 50) {
+    return res.status(400).json({
+      success: false,
+      message: 'Passkey name must be between 1 and 50 characters.',
+    });
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('ofa_passkey_credentials')
+      .update({ label })
+      .eq('credential_id', credentialId)
+      .eq('user_id', userId)
+      .select('credential_id, label')
+      .maybeSingle();
+
+    if (error) {
+      console.error('Passkey rename failed:', error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to rename your passkey.',
+      });
+    }
+
+    if (!data) {
+      return res.status(404).json({
+        success: false,
+        message: 'Passkey not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Passkey renamed successfully.',
+      passkey: {
+        credentialId: data.credential_id,
+        label: data.label,
+      },
+    });
+  } catch (error) {
+    console.error(
+      'Passkey rename error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while renaming your passkey.',
+    });
+  }
+}
+
 export {
   registerOptions,
   registerVerify,
@@ -2563,4 +2644,6 @@ export {
   verifyRecoveryRegistration,
   completeRecovery,
   listPasskeys,
+  renamePasskey,
+
 };
