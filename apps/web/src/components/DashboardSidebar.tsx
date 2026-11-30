@@ -6,15 +6,17 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   Fingerprint,
-  LockKeyhole,
   ShieldCheck,
-  AppWindow,
   UserRound,
   Settings,
   LogOut,
   Menu,
   X,
   Hexagon,
+  LockKeyhole,
+  AppWindow,
+  CheckCircle2,
+  Clock3,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -23,14 +25,36 @@ import './DashboardSidebar.css';
 const navigation = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Passkey Manager', href: '/dashboard/passkeys', icon: Fingerprint },
-  { label: 'Password Vault', href: '/dashboard/vault', icon: LockKeyhole },
   { label: 'Security', href: '/dashboard/security', icon: ShieldCheck },
-  { label: 'Connected Apps', href: '/dashboard/apps', icon: AppWindow },
 ];
 
 const accountNavigation = [
   { label: 'Profile', href: '/dashboard/profile', icon: UserRound },
   { label: 'Settings', href: '/dashboard/settings', icon: Settings },
+];
+
+const ecosystemNavigation = [
+  {
+    label: 'Unwind Identity',
+    href: '/dashboard',
+    icon: Fingerprint,
+    status: 'Active',
+    available: true,
+  },
+  {
+    label: 'Unwind Vault',
+    href: '/dashboard/vault',
+    icon: LockKeyhole,
+    status: 'Coming soon',
+    available: false,
+  },
+  {
+    label: 'Unwind Connect',
+    href: '/dashboard/apps',
+    icon: AppWindow,
+    status: 'Coming soon',
+    available: false,
+  },
 ];
 
 export default function DashboardSidebar() {
@@ -44,7 +68,7 @@ export default function DashboardSidebar() {
     } catch (error: unknown) {
       console.error(
         'Sign out failed:',
-        error instanceof Error ? error.message : error
+        error instanceof Error ? error.message : error,
       );
     }
   }
@@ -58,7 +82,7 @@ export default function DashboardSidebar() {
   }
 
   function renderNavigation(
-    items: typeof navigation | typeof accountNavigation
+    items: typeof navigation | typeof accountNavigation,
   ) {
     return items.map(({ label, href, icon: Icon }) => (
       <Link
@@ -119,6 +143,44 @@ export default function DashboardSidebar() {
           <span className="dashboard-nav-heading">WORKSPACE</span>
           {renderNavigation(navigation)}
 
+          <span className="dashboard-nav-heading ecosystem-heading">
+            UNWIND ECOSYSTEM
+          </span>
+
+          <div className="dashboard-ecosystem-list">
+            {ecosystemNavigation.map(
+              ({ label, href, icon: Icon, status, available }) => (
+                <Link
+                  key={label}
+                  href={href}
+                  className={`dashboard-ecosystem-link ${
+                    isActive(href) ? 'active' : ''
+                  }`}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <Icon size={17} strokeWidth={1.8} />
+
+                  <span className="dashboard-ecosystem-copy">
+                    <strong>{label}</strong>
+                    <small>{status}</small>
+                  </span>
+
+                  {available ? (
+                    <CheckCircle2
+                      size={14}
+                      className="ecosystem-active-icon"
+                    />
+                  ) : (
+                    <Clock3
+                      size={13}
+                      className="ecosystem-coming-icon"
+                    />
+                  )}
+                </Link>
+              ),
+            )}
+          </div>
+
           <span className="dashboard-nav-heading account-heading">
             ACCOUNT
           </span>
@@ -140,7 +202,9 @@ export default function DashboardSidebar() {
             <span>Sign out</span>
           </button>
 
-          <p className="dashboard-sidebar-version">UNWIND OFA · IDENTITY</p>
+          <p className="dashboard-sidebar-version">
+            UNWIND OFA · IDENTITY
+          </p>
         </div>
       </aside>
     </>

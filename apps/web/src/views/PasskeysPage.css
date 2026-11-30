@@ -1,0 +1,180 @@
+.passkeys-page .passkeys-section {
+  margin-top: 0;
+}
+
+.passkeys-loading {
+  display: flex;
+  min-height: 180px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #16f5d0;
+}
+
+.passkeys-loading p {
+  margin: 0;
+  color: #91aaa5;
+  font-size: 13px;
+}
+
+.passkey-name-row,
+.passkey-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 5px;
+}
+
+.passkey-name-row h4 {
+  margin: 0;
+}
+
+.passkey-name-row button,
+.passkey-edit-row button {
+  display: grid;
+  width: 29px;
+  height: 29px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid #29423e;
+  border-radius: 7px;
+  background: #101b19;
+  color: #91aaa5;
+  cursor: pointer;
+}
+
+.passkey-name-row button:hover,
+.passkey-edit-row button:hover:not(:disabled) {
+  border-color: #16f5d0;
+  color: #16f5d0;
+}
+
+.passkey-edit-row input {
+  width: min(260px, 100%);
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #27675a;
+  border-radius: 7px;
+  outline: none;
+  background: #07100e;
+  color: #eafffa;
+  font: inherit;
+  font-size: 13px;
+}
+
+.passkey-edit-row input:focus {
+  border-color: #16f5d0;
+}
+
+.passkey-edit-row button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.passkey-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.passkey-transport {
+  color: #6f9189;
+  font-size: 10px;
+}
+
+.passkey-revoke-button {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid #513238;
+  border-radius: 9px;
+  background: #211416;
+  color: #ff9da8;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.passkey-revoke-button:hover:not(:disabled) {
+  border-color: #ff7d8a;
+  background: #351b20;
+}
+
+.passkey-revoke-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.passkeys-security-note {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 28px;
+  padding: 21px;
+  border: 1px solid #21413b;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #10231f, #0a1211);
+}
+
+.passkeys-security-note > div {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid #24564b;
+  border-radius: 11px;
+  background: #112b25;
+  color: #16f5d0;
+}
+
+.passkeys-security-note section {
+  flex: 1;
+}
+
+.passkeys-security-note h3 {
+  margin: 0 0 6px;
+  color: #eafffa;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 14px;
+}
+
+.passkeys-security-note p {
+  margin: 0;
+  color: #91aaa5;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.passkeys-note-key {
+  flex-shrink: 0;
+  color: #16c9aa;
+}
+
+@media (max-width: 600px) {
+  .passkeys-security-note {
+    align-items: flex-start;
+    padding: 17px;
+  }
+
+  .passkeys-note-key {
+    display: none;
+  }
+
+  .dashboard-passkey-item {
+    align-items: flex-start;
+  }
+
+  .passkey-revoke-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .passkey-edit-row {
+    flex-wrap: wrap;
+  }
+}

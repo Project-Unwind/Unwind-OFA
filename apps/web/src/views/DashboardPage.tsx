@@ -1,25 +1,64 @@
 'use client';
 
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Fingerprint,
-  LockKeyhole,
   ShieldCheck,
   ArrowUpRight,
   UserRound,
+  KeyRound,
+  LockKeyhole,
+  Activity,
+  AppWindow,
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
 import './DashboardPage.css';
 
+interface PasskeyResponse {
+  success: boolean;
+  passkeys?: unknown[];
+  message?: string;
+}
+
 function DashboardPage() {
   const { user } = useAuth();
+  const [passkeyCount, setPasskeyCount] = useState<number | null>(null);
+
+  const loadPasskeyCount = useCallback(async () => {
+    try {
+      const response = await fetch('/api/auth/passkeys', {
+        credentials: 'include',
+      });
+
+      const data: PasskeyResponse = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Unable to load passkeys.');
+      }
+
+      setPasskeyCount(data.passkeys?.length ?? 0);
+    } catch (error: unknown) {
+      console.error(
+        'Unable to load passkey count:',
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPasskeyCount();
+  }, [loadPasskeyCount]);
 
   return (
     <div className="dashboard-page">
       <header className="dashboard-header">
         <div>
-          <span className="dashboard-eyebrow">UNWIND OFA / OVERVIEW</span>
-          <h1>Your security hub.</h1>
+          <span className="dashboard-eyebrow">
+            UNWIND OFA / OVERVIEW
+          </span>
+          <h1>Your identity. Your control.</h1>
           <p>One identity. One secure ecosystem.</p>
         </div>
       </header>
@@ -36,77 +75,145 @@ function DashboardPage() {
         </div>
       </section>
 
-      <section className="dashboard-section">
+      <section className="dashboard-section dashboard-security-overview">
         <div className="dashboard-section-heading">
-          <span>YOUR ECOSYSTEM</span>
-          <h2>Everything connected to your identity.</h2>
+          <span>SECURITY OVERVIEW</span>
+          <h2>Your security at a glance.</h2>
         </div>
 
-        <div className="dashboard-grid">
-          <article className="dashboard-card">
-            <div className="dashboard-card-icon">
-              <Fingerprint size={23} />
+        <div className="dashboard-overview-grid">
+          <article className="dashboard-overview-card">
+            <div className="dashboard-overview-card-top">
+              <span className="dashboard-overview-icon">
+                <Fingerprint size={21} />
+              </span>
+              <span className="dashboard-overview-status">
+                <span />
+                Active
+              </span>
             </div>
 
             <h3>Unwind Identity</h3>
-            <p>
-              Your central identity for accessing the Unwind ecosystem.
-            </p>
-
-            <span className="dashboard-status">
-              Identity foundation
-            </span>
+            <p>Your central identity is ready to use.</p>
           </article>
 
-          <article className="dashboard-card">
-            <div className="dashboard-card-icon">
-              <LockKeyhole size={23} />
+          <article className="dashboard-overview-card">
+            <div className="dashboard-overview-card-top">
+              <span className="dashboard-overview-icon">
+                <KeyRound size={21} />
+              </span>
+              <span className="dashboard-overview-count">
+                {passkeyCount === null ? '—' : passkeyCount}
+              </span>
             </div>
 
-            <h3>Unwind Vault</h3>
+            <h3>Registered Passkeys</h3>
             <p>
-              Your future zero-knowledge encrypted password vault.
+              {passkeyCount === null
+                ? 'Checking your registered devices...'
+                : `${passkeyCount} ${passkeyCount === 1 ? 'device' : 'devices'} registered`}
             </p>
-
-            <span className="dashboard-status">Coming soon</span>
           </article>
 
-          <article className="dashboard-card">
-            <div className="dashboard-card-icon">
-              <ShieldCheck size={23} />
+          <article className="dashboard-overview-card">
+            <div className="dashboard-overview-card-top">
+              <span className="dashboard-overview-icon">
+                <ShieldCheck size={21} />
+              </span>
+              <span className="dashboard-overview-status coming">
+                In progress
+              </span>
             </div>
 
-            <h3>Unwind Connect</h3>
-            <p>
-              A unified sign-in experience across Unwind products.
-            </p>
-
-            <span className="dashboard-status">Coming soon</span>
+            <h3>Security Center</h3>
+            <p>Your security management workspace.</p>
           </article>
         </div>
       </section>
 
-      <section className="dashboard-section dashboard-overview-note">
+      <section className="dashboard-section dashboard-quick-access">
         <div className="dashboard-section-heading">
-          <span>YOUR SECURITY</span>
-          <h2>Built around your identity.</h2>
+          <span>QUICK ACCESS</span>
+          <h2>Where would you like to go?</h2>
         </div>
 
-        <div className="dashboard-overview-panel">
-          <div className="dashboard-overview-panel-icon">
-            <ShieldCheck size={24} />
-          </div>
+        <div className="dashboard-quick-grid">
+          <Link
+            href="/dashboard/passkeys"
+            className="dashboard-quick-card"
+          >
+            <span className="dashboard-quick-icon">
+              <Fingerprint size={22} />
+            </span>
+            <span className="dashboard-quick-copy">
+              <strong>Manage Passkeys</strong>
+              <small>Add, rename and revoke your authenticators.</small>
+            </span>
+            <ArrowUpRight size={18} />
+          </Link>
 
-          <div>
-            <h3>Your account, your control.</h3>
-            <p>
-              Manage your passkeys, review security controls and manage
-              connected applications from the navigation.
-            </p>
-          </div>
+          <Link
+            href="/dashboard/security"
+            className="dashboard-quick-card"
+          >
+            <span className="dashboard-quick-icon">
+              <ShieldCheck size={22} />
+            </span>
+            <span className="dashboard-quick-copy">
+              <strong>Security Center</strong>
+              <small>Explore your account security controls.</small>
+            </span>
+            <ArrowUpRight size={18} />
+          </Link>
 
-          <ArrowUpRight size={19} className="dashboard-overview-arrow" />
+          <Link
+            href="/dashboard/profile"
+            className="dashboard-quick-card"
+          >
+            <span className="dashboard-quick-icon">
+              <UserRound size={22} />
+            </span>
+            <span className="dashboard-quick-copy">
+              <strong>Your Profile</strong>
+              <small>View your account information.</small>
+            </span>
+            <ArrowUpRight size={18} />
+          </Link>
+
+          <Link
+            href="/dashboard/apps"
+            className="dashboard-quick-card"
+          >
+            <span className="dashboard-quick-icon">
+              <AppWindow size={22} />
+            </span>
+            <span className="dashboard-quick-copy">
+              <strong>Unwind Connect</strong>
+              <small>Explore connected applications.</small>
+            </span>
+            <ArrowUpRight size={18} />
+          </Link>
         </div>
+      </section>
+
+      <section className="dashboard-section dashboard-security-message">
+        <div className="dashboard-message-icon">
+          <Activity size={23} />
+        </div>
+
+        <div>
+          <span>BUILT AROUND YOUR PRIVACY</span>
+          <h3>One identity. More control.</h3>
+          <p>
+            Unwind OFA brings your identity and authentication
+            management together, with privacy minded design at its core.
+          </p>
+        </div>
+
+        <LockKeyhole
+          size={22}
+          className="dashboard-message-decoration"
+        />
       </section>
     </div>
   );
