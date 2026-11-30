@@ -178,3 +178,231 @@
     padding: 20px;
   }
 }
+
+.dashboard-passkey-description {
+  margin: -12px 0 24px;
+  color: #91aaa5;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.dashboard-passkey-panel {
+  padding: 26px;
+  border: 1px solid #1c302d;
+  border-radius: 16px;
+  background: #0b1312;
+}
+
+.dashboard-passkey-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #1c302d;
+}
+
+.dashboard-passkey-panel-header h3 {
+  margin: 0 0 7px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 17px;
+}
+
+.dashboard-passkey-panel-header p {
+  margin: 0;
+  color: #91aaa5;
+  font-size: 12px;
+}
+
+.dashboard-add-passkey {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 12px 17px;
+  border: 1px solid #16f5d0;
+  border-radius: 10px;
+  background: #102c26;
+  color: #16f5d0;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.dashboard-add-passkey:hover:not(:disabled) {
+  background: #164035;
+}
+
+.dashboard-add-passkey:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dashboard-passkey-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 42px 16px;
+  color: #16f5d0;
+  text-align: center;
+}
+
+.dashboard-passkey-empty h4 {
+  margin: 14px 0 5px;
+  color: #eafffa;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+}
+
+.dashboard-passkey-empty p {
+  margin: 0;
+  color: #91aaa5;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.dashboard-passkey-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-passkey-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 0;
+  border-bottom: 1px solid #1c302d;
+}
+
+.dashboard-passkey-item:last-child {
+  border-bottom: none;
+}
+
+.dashboard-passkey-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #24564b;
+  border-radius: 12px;
+  background: #112b25;
+  color: #16f5d0;
+}
+
+.dashboard-passkey-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.dashboard-passkey-details h4 {
+  margin: 0 0 5px;
+  color: #eafffa;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dashboard-passkey-details p {
+  margin: 0 0 4px;
+  color: #91aaa5;
+  font-size: 12px;
+}
+
+.dashboard-passkey-details > span {
+  color: #6f9189;
+  font-size: 11px;
+}
+
+.dashboard-passkey-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #16c9aa;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dashboard-passkey-active > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16f5d0;
+}
+
+.dashboard-passkey-alert {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dashboard-passkey-alert.error {
+  border: 1px solid #713b42;
+  background: #281719;
+  color: #ffb6bd;
+}
+
+.dashboard-passkey-alert.success {
+  border: 1px solid #24564b;
+  background: #102820;
+  color: #8dffe5;
+}
+
+.dashboard-refresh-passkeys {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  color: #91aaa5;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dashboard-refresh-passkeys:hover:not(:disabled) {
+  color: #16f5d0;
+}
+
+.dashboard-refresh-passkeys:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dashboard-spin {
+  animation: dashboard-spin 1s linear infinite;
+}
+
+@keyframes dashboard-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 480px) {
+  .dashboard-passkey-panel {
+    padding: 18px;
+  }
+
+  .dashboard-passkey-panel-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dashboard-add-passkey {
+    width: 100%;
+  }
+
+  .dashboard-passkey-item {
+    gap: 11px;
+  }
+
+  .dashboard-passkey-active {
+    font-size: 10px;
+  }
+}
