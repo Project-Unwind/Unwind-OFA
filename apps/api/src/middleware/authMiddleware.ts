@@ -72,10 +72,25 @@ export async function requireAuthenticatedSession(
       .eq('token_hash', sessionTokenHash)
       .maybeSingle();
 
+    // Database errors must not be reported as invalid sessions.
+    if (sessionError) {
+      console.error(
+        'Authentication session lookup failed:',
+        sessionError
+      );
+
+      res.status(503).json({
+        success: false,
+        message: 'Authentication service is temporarily unavailable. Please try again.',
+      });
+      return;
+    }
+
+    // Missing, revoked, or expired sessions are authentication failures.
     if (
-      sessionError ||
       !session ||
       session.revoked_at ||
+      !Number.isFinite(new Date(session.expires_at).getTime()) ||
       new Date(session.expires_at).getTime() <= Date.now()
     ) {
       res.status(401).json({
@@ -93,21 +108,48 @@ export async function requireAuthenticatedSession(
       .eq('id', session.user_id)
       .maybeSingle();
 
+    // A failed account lookup is an infrastructure failure.
+    if (userError) {
+      console.error(
+        'Authentication user lookup failed:',
+        userError
+      );
+
+      res.status(503).json({
+        success: false,
+        message: 'Authentication service is temporarily unavailable. Please try again.',
+      });
+      return;
+    }
+
+    // Account eligibility failures should invalidate the session.
     if (
-      userError ||
       !user ||
       !user.registration_completed_at ||
       user.disabled_at ||
       !user.email_verified_at ||
       user.emergency_locked_at
     ) {
-      await supabase
+      const { error: revokeError } = await supabase
         .from('ofa_sessions')
         .update({
           revoked_at: new Date().toISOString(),
         })
         .eq('id', session.id)
         .is('revoked_at', null);
+
+      if (revokeError) {
+        console.error(
+          'Unable to revoke ineligible account session:',
+          revokeError
+        );
+
+        res.status(503).json({
+          success: false,
+          message: 'Unable to validate account security status. Please try again.',
+        });
+        return;
+      }
 
       res.status(401).json({
         success: false,
@@ -122,9 +164,9 @@ export async function requireAuthenticatedSession(
   } catch (error) {
     console.error('Authentication middleware error:', error);
 
-    res.status(500).json({
+    res.status(503).json({
       success: false,
-      message: 'Unable to authenticate this request.',
+      message: 'Authentication service is temporarily unavailable. Please try again.',
     });
   }
 }
