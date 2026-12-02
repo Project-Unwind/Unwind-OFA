@@ -550,3 +550,120 @@
     flex: 1;
   }
 }
+
+/* Secure email change */
+
+.profile-email-change-row {
+  align-items: flex-start;
+}
+
+.profile-email-change-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  margin-top: 15px;
+}
+
+.profile-email-change-form input {
+  flex: 1;
+  min-width: 200px;
+  min-height: 44px;
+  padding: 11px 13px;
+  border: 1px solid rgba(22, 245, 208, 0.25);
+  border-radius: 9px;
+  outline: none;
+  background: #071010;
+  color: #f1fffc;
+  font: inherit;
+  font-size: 13px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.profile-email-change-form input:focus {
+  border-color: #16f5d0;
+  box-shadow: 0 0 0 3px rgba(22, 245, 208, 0.08);
+}
+
+.profile-email-change-form input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.profile-email-change-form input::placeholder {
+  color: #718681;
+}
+
+.profile-email-change-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 15px;
+  border: 1px solid #16f5d0;
+  border-radius: 9px;
+  background: #16f5d0;
+  color: #020606;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.profile-email-change-button:hover:not(:disabled) {
+  border-color: #b7fff2;
+  background: #b7fff2;
+}
+
+.profile-email-change-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.profile-email-change-error,
+.profile-email-change-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 13px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.profile-email-change-error {
+  color: #ff9999;
+}
+
+.profile-email-change-success {
+  color: #16f5d0;
+}
+
+.profile-email-change-error svg,
+.profile-email-change-success svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.profile-email-change-note {
+  margin-top: 14px !important;
+  color: #718681 !important;
+  font-size: 11px !important;
+  line-height: 1.7 !important;
+}
+
+@media (max-width: 600px) {
+  .profile-email-change-form {
+    flex-direction: column;
+  }
+
+  .profile-email-change-form input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .profile-email-change-button {
+    width: 100%;
+  }
+}

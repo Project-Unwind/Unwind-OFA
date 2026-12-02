@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import './profile.css';
+import { startAuthentication } from '@simplewebauthn/browser';
 
 interface Profile {
   displayName: string;
@@ -31,6 +32,25 @@ interface ProfileResponse {
   success: boolean;
   message?: string;
   profile?: Profile;
+}
+
+interface EmailChangeOptionsResponse {
+  success: boolean;
+  message?: string;
+  challengeId?: string;
+  options?: Parameters<typeof startAuthentication>[0]['optionsJSON'];
+}
+
+interface EmailChangePasskeyResponse {
+  success: boolean;
+  message?: string;
+  authorizationToken?: string;
+  expiresAt?: string;
+}
+
+interface EmailChangeRequestResponse {
+  success: boolean;
+  message?: string;
 }
 
 function formatDate(value: string | null): string {
@@ -56,6 +76,10 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [emailChangeBusy, setEmailChangeBusy] = useState(false);
+  const [emailChangeMessage, setEmailChangeMessage] = useState('');
+  const [emailChangeError, setEmailChangeError] = useState('');
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -160,6 +184,156 @@ export default function ProfilePage() {
       setSaving(false);
     }
   };
+
+const requestEmailChange = async () => {
+  const normalizedEmail = newEmail.trim().toLowerCase();
+
+  if (!normalizedEmail) {
+    setEmailChangeError('Please enter your new email address.');
+    return;
+  }
+
+  if (
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    setEmailChangeError('Please enter a valid email address.');
+    return;
+  }
+
+  if (
+    normalizedEmail === profile?.email?.trim().toLowerCase()
+  ) {
+    setEmailChangeError(
+      'This is already your current email address.'
+    );
+    return;
+  }
+
+  setEmailChangeBusy(true);
+  setEmailChangeError('');
+  setEmailChangeMessage('');
+
+  try {
+    // Step 1: Request passkey authentication options.
+    const optionsResponse = await fetch(
+      '/api/auth/email-change/passkey/options',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        cache: 'no-store',
+      }
+    );
+
+    const optionsResult: EmailChangeOptionsResponse =
+      await optionsResponse.json();
+
+    if (
+      !optionsResponse.ok ||
+      !optionsResult.success ||
+      !optionsResult.options ||
+      !optionsResult.challengeId
+    ) {
+      throw new Error(
+        optionsResult.message ||
+        'Unable to prepare passkey verification.'
+      );
+    }
+
+    // Step 2: Authenticate using the account's registered passkey.
+    const authenticationResponse = await startAuthentication({
+      optionsJSON: optionsResult.options,
+    });
+
+    // Step 3: Verify the passkey assertion with the backend.
+    const verificationResponse = await fetch(
+      '/api/auth/email-change/passkey/verify',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        cache: 'no-store',
+        body: JSON.stringify({
+          challengeId: optionsResult.challengeId,
+          response: authenticationResponse,
+        }),
+      }
+    );
+
+    const verificationResult: EmailChangePasskeyResponse =
+      await verificationResponse.json();
+
+    if (
+      !verificationResponse.ok ||
+      !verificationResult.success ||
+      !verificationResult.authorizationToken
+    ) {
+      throw new Error(
+        verificationResult.message ||
+        'Passkey verification failed.'
+      );
+    }
+
+    // Keep the short-lived authorization token in local memory only.
+    const authorizationToken =
+      verificationResult.authorizationToken;
+
+    // Step 4: Request the email change using the passkey authorization.
+    const requestResponse = await fetch(
+      '/api/auth/email-change/request',
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        cache: 'no-store',
+        body: JSON.stringify({
+          newEmail: normalizedEmail,
+          authorizationToken,
+        }),
+      }
+    );
+
+    const requestResult: EmailChangeRequestResponse =
+      await requestResponse.json();
+
+    if (!requestResponse.ok || !requestResult.success) {
+      throw new Error(
+        requestResult.message ||
+        'Unable to request your email change.'
+      );
+    }
+
+    setNewEmail('');
+    setEmailChangeMessage(
+      requestResult.message ||
+      'A verification link has been sent to your new email address.'
+    );
+  } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      error.name === 'NotAllowedError'
+    ) {
+      setEmailChangeError(
+        'Passkey verification was cancelled or not completed.'
+      );
+    } else {
+      setEmailChangeError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to complete your email-change request.'
+      );
+    }
+  } finally {
+    setEmailChangeBusy(false);
+  }
+};
 
   return (
     <main className="profile-page">
@@ -363,6 +537,78 @@ export default function ProfilePage() {
                   {profile.emailVerified ? 'Verified' : 'Not verified'}
                 </div>
               </article>
+
+<article className="profile-detail-row profile-email-change-row">
+  <div className="profile-detail-icon">
+    <ShieldCheck size={20} />
+  </div>
+
+  <div className="profile-detail-copy">
+    <span>CHANGE EMAIL ADDRESS</span>
+
+    <h3>Update your account email</h3>
+
+    <p>
+      Verify your identity with your registered passkey before
+      requesting an email address change.
+    </p>
+
+    <div className="profile-email-change-form">
+      <input
+        type="email"
+        value={newEmail}
+        onChange={(event) => {
+          setNewEmail(event.target.value);
+          setEmailChangeError('');
+          setEmailChangeMessage('');
+        }}
+        placeholder="Enter your new email address"
+        autoComplete="email"
+        maxLength={254}
+        disabled={emailChangeBusy}
+        aria-label="New email address"
+      />
+
+      <button
+        type="button"
+        className="profile-email-change-button"
+        onClick={() => void requestEmailChange()}
+        disabled={emailChangeBusy || !newEmail.trim()}
+      >
+        {emailChangeBusy ? (
+          <>
+            <RefreshCw size={15} className="profile-spin" />
+            Verifying...
+          </>
+        ) : (
+          <>
+            <KeyRound size={15} />
+            Verify with passkey
+          </>
+        )}
+      </button>
+    </div>
+
+    {emailChangeError && (
+      <p className="profile-email-change-error" role="alert">
+        <AlertTriangle size={15} />
+        {emailChangeError}
+      </p>
+    )}
+
+    {emailChangeMessage && (
+      <p className="profile-email-change-success" role="status">
+        <CheckCircle2 size={15} />
+        {emailChangeMessage}
+      </p>
+    )}
+
+    <p className="profile-email-change-note">
+      Your current email remains active until the new address
+      has been successfully verified.
+    </p>
+  </div>
+</article>
 
               <article className="profile-detail-row">
                 <div className="profile-detail-icon">
