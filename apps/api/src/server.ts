@@ -9,7 +9,12 @@ import authRoutes from './routes/authRoutes';
 
 const app = express();
 
-app.set('trust proxy', 'loopback');
+const isProduction = process.env.NODE_ENV === 'production';
+
+app.set(
+  'trust proxy',
+  isProduction ? 1 : 'loopback'
+);
 
 app.use(helmet());
 
@@ -44,6 +49,6 @@ app.use('/api/auth', authRoutes);
 
 const PORT = process.env.PORT || 4000;
 
-app.listen(PORT, () => {
+app.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`Unwind OFA API running on port ${PORT}`);
 });
