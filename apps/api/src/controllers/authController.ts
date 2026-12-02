@@ -28,6 +28,28 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function logSupabaseError(context: string, error: unknown): void {
+  if (typeof error === 'object' && error !== null) {
+    const details = error as {
+      message?: string;
+      code?: string;
+      details?: string;
+      hint?: string;
+    };
+
+    console.error(context, {
+      message: details.message,
+      code: details.code,
+      details: details.details,
+      hint: details.hint,
+    });
+
+    return;
+  }
+
+  console.error(context, error);
+}
+
 const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -1746,10 +1768,7 @@ async function startRecovery(req: Request, res: Response) {
     );
 
     if (error) {
-      console.error(
-        'Recovery initiation failed:',
-        getErrorMessage(error)
-      );
+      logSupabaseError('Recovery initiation failed:', error);
 
       return res.status(500).json({
         success: false,
