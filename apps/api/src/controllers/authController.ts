@@ -1356,6 +1356,102 @@ async function logout(req: Request, res: Response) {
 // SESSION MANAGEMENT
 // --------------------------------------------------
 
+async function getSecurityOverview(req: Request, res: Response) {
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  try {
+    const now = new Date().toISOString();
+
+    const [
+      { data: user, error: userError },
+      { count: passkeyCount, error: passkeyError },
+      { count: activeSessionCount, error: sessionError },
+    ] = await Promise.all([
+      supabase
+        .from('ofa_users')
+        .select(
+          'created_at, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
+        )
+        .eq('id', userId)
+        .maybeSingle(),
+
+      supabase
+        .from('ofa_passkey_credentials')
+        .select('credential_id', {
+          count: 'exact',
+          head: true,
+        })
+        .eq('user_id', userId),
+
+      supabase
+        .from('ofa_sessions')
+        .select('id', {
+          count: 'exact',
+          head: true,
+        })
+        .eq('user_id', userId)
+        .is('revoked_at', null)
+        .gt('expires_at', now),
+    ]);
+
+    if (userError || passkeyError || sessionError) {
+      console.error('Security overview lookup failed:', {
+        user: userError?.message,
+        passkeys: passkeyError?.message,
+        sessions: sessionError?.message,
+      });
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve your security overview.',
+      });
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'Account not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      overview: {
+        account: {
+          createdAt: user.created_at,
+          registrationComplete: Boolean(
+            user.registration_completed_at
+          ),
+          emailVerified: Boolean(user.email_verified_at),
+          disabled: Boolean(user.disabled_at),
+          emergencyLocked: Boolean(user.emergency_locked_at),
+        },
+        protection: {
+          passkeyCount: passkeyCount ?? 0,
+          activeSessionCount: activeSessionCount ?? 0,
+        },
+      },
+    });
+  } catch (error) {
+    console.error(
+      'Security overview error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected security overview error occurred.',
+    });
+  }
+}
+
 async function listSessions(req: Request, res: Response) {
   const userId = req.authUserId;
   const sessionToken = getSessionToken(req);
@@ -3335,4 +3431,6 @@ export {
   listSessions,
   revokeSession,
   revokeAllSessions,
+  getSecurityOverview,
+
 };
