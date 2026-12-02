@@ -34,6 +34,8 @@ import {
   getSecurityOverview,
   getProfile,
   updateProfile,
+  emailChangePasskeyOptions,
+  verifyEmailChangePasskey,
 } from '../controllers/authController';
 
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
@@ -329,6 +331,34 @@ const recoveryCompletionLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+const emailChangePasskeyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many passkey verification attempts. Please try again later.',
+  },
+});
+
+// Email-change passkey reauthentication
+router.post(
+  '/email-change/passkey/options',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  emailChangePasskeyLimiter,
+  emailChangePasskeyOptions
+);
+
+router.post(
+  '/email-change/passkey/verify',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  emailChangePasskeyLimiter,
+  verifyEmailChangePasskey
+);
 
 // Recovery routes
 router.post(

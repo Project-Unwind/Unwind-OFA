@@ -87,6 +87,11 @@ const loginVerifySchema = z.object({
   response: z.record(z.string(), z.unknown()),
 });
 
+const emailChangePasskeyVerifySchema = z.object({
+  challengeId: z.string().uuid(),
+  response: z.record(z.string(), z.unknown()),
+});
+
 const emailVerificationSchema = z.object({
   token: z.string().min(32).max(256),
 });
@@ -3550,6 +3555,407 @@ async function revokePasskey(req: Request, res: Response) {
   }
 }
 
+async function emailChangePasskeyOptions(
+  req: Request,
+  res: Response
+) {
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  try {
+    // Confirm the account is eligible for sensitive account changes.
+    const { data: user, error: userError } = await supabase
+      .from('ofa_users')
+      .select(
+        'id, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
+      )
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (
+      userError ||
+      !user ||
+      !user.registration_completed_at ||
+      user.disabled_at ||
+      !user.email_verified_at ||
+      user.emergency_locked_at
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account cannot perform email changes.',
+      });
+    }
+
+    // Only this account's registered passkeys may authenticate.
+    const {
+      data: credentials,
+      error: credentialsError,
+    } = await supabase
+      .from('ofa_passkey_credentials')
+      .select('credential_id, transports')
+      .eq('user_id', userId);
+
+    if (credentialsError) {
+      logSupabaseError(
+        'Email-change passkey lookup failed:',
+        credentialsError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve your registered passkeys.',
+      });
+    }
+
+    if (!credentials?.length) {
+      return res.status(400).json({
+        success: false,
+        message: 'No registered passkey is available.',
+      });
+    }
+
+    const options = await generateAuthenticationOptions({
+      rpID: webauthnConfig.rpID,
+      userVerification: 'required',
+      timeout: 60000,
+      allowCredentials: credentials.map((credential) => ({
+        id: credential.credential_id,
+        transports: credential.transports || [],
+      })),
+    });
+
+    const expiresAt = new Date(
+      Date.now() + 5 * 60 * 1000
+    ).toISOString();
+
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .insert({
+        challenge: options.challenge,
+        user_id: userId,
+        ceremony: 'email_change_authentication',
+        expires_at: expiresAt,
+      })
+      .select('id')
+      .single();
+
+    if (challengeError || !challengeRecord) {
+      logSupabaseError(
+        'Email-change challenge creation failed:',
+        challengeError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to start passkey verification.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      challengeId: challengeRecord.id,
+      options,
+    });
+  } catch (error) {
+    console.error(
+      'Email-change passkey options error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to generate passkey verification options.',
+    });
+  }
+}
+
+
+async function verifyEmailChangePasskey(
+  req: Request,
+  res: Response
+) {
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  const parsed = emailChangePasskeyVerifySchema.safeParse(
+    req.body
+  );
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid passkey verification request.',
+    });
+  }
+
+  const { challengeId, response } = parsed.data;
+
+  try {
+    // Retrieve a challenge belonging to this authenticated account.
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .select(
+        'id, challenge, user_id, ceremony, expires_at, consumed_at'
+      )
+      .eq('id', challengeId)
+      .eq('user_id', userId)
+      .eq('ceremony', 'email_change_authentication')
+      .maybeSingle();
+
+    if (
+      challengeError ||
+      !challengeRecord ||
+      challengeRecord.consumed_at ||
+      new Date(challengeRecord.expires_at).getTime() <= Date.now()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Passkey verification challenge is invalid or expired.',
+      });
+    }
+
+    // Identify the credential returned by the browser.
+    const credentialId =
+      typeof response.id === 'string'
+        ? response.id
+        : typeof response.rawId === 'string'
+          ? response.rawId
+          : null;
+
+    if (!credentialId) {
+      return res.status(400).json({
+        success: false,
+        message: 'No passkey credential was provided.',
+      });
+    }
+
+    // Restrict credential lookup to the authenticated account.
+    const {
+      data: storedCredential,
+      error: credentialError,
+    } = await supabase
+      .from('ofa_passkey_credentials')
+      .select(
+        'credential_id, user_id, public_key, counter, transports'
+      )
+      .eq('credential_id', credentialId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (credentialError || !storedCredential) {
+      return res.status(401).json({
+        success: false,
+        message: 'This passkey is not registered to your account.',
+      });
+    }
+
+    const storedCounter = Number(storedCredential.counter);
+
+    if (!Number.isSafeInteger(storedCounter) || storedCounter < 0) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid stored authenticator counter.',
+      });
+    }
+
+    // Validate the optional WebAuthn user handle.
+    const suppliedUserHandle = response.userHandle;
+
+    if (
+      suppliedUserHandle !== undefined &&
+      suppliedUserHandle !== null &&
+      suppliedUserHandle !== ''
+    ) {
+      if (
+        typeof suppliedUserHandle !== 'string' ||
+        !/^[A-Za-z0-9_-]+$/.test(suppliedUserHandle)
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid passkey account handle.',
+        });
+      }
+
+      const decodedUserHandle = Buffer.from(
+        suppliedUserHandle,
+        'base64url'
+      );
+
+      if (
+        decodedUserHandle.toString('base64url') !==
+        suppliedUserHandle
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid passkey account handle.',
+        });
+      }
+
+      const expectedUserHandle = Buffer.from(
+        userId.replace(/-/g, ''),
+        'hex'
+      );
+
+      if (
+        decodedUserHandle.length !== expectedUserHandle.length ||
+        !decodedUserHandle.equals(expectedUserHandle)
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Passkey account verification failed.',
+        });
+      }
+    }
+
+    // Verify the WebAuthn assertion.
+    let verification;
+
+    try {
+      verification = await verifyAuthenticationResponse({
+        response: response as unknown as AuthenticationResponseJSON,
+        expectedChallenge: challengeRecord.challenge,
+        expectedOrigin: webauthnConfig.expectedOrigin,
+        expectedRPID: webauthnConfig.rpID,
+        credential: {
+          id: storedCredential.credential_id,
+          publicKey: Buffer.from(
+            storedCredential.public_key,
+            'base64url'
+          ),
+          counter: storedCounter,
+          transports: storedCredential.transports || [],
+        },
+        requireUserVerification: true,
+      });
+    } catch (verificationError) {
+      console.warn(
+        'Email-change passkey verification rejected:',
+        getErrorMessage(verificationError)
+      );
+
+      return res.status(401).json({
+        success: false,
+        message: 'Passkey verification failed. Please try again.',
+      });
+    }
+
+    if (
+      !verification.verified ||
+      !verification.authenticationInfo ||
+      !verification.authenticationInfo.userVerified
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Passkey authentication was unsuccessful.',
+      });
+    }
+
+    const newCounter =
+      verification.authenticationInfo.newCounter;
+
+    if (
+      !Number.isSafeInteger(newCounter) ||
+      newCounter < 0
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid authenticator counter.',
+      });
+    }
+
+    // Generate a short-lived, opaque authorization token.
+    const authorizationToken = randomBytes(32).toString(
+      'base64url'
+    );
+
+    // Only its SHA-256 hash is stored.
+    const authorizationTokenHash = createHash('sha256')
+      .update(authorizationToken)
+      .digest('hex');
+
+    const authorizationExpiresAt = new Date(
+      Date.now() + 5 * 60 * 1000
+    ).toISOString();
+
+    // Atomically consume the challenge, update the counter,
+    // and issue email-change authorization.
+    const {
+      data: authorizationResult,
+      error: authorizationError,
+    } = await supabase.rpc(
+      'complete_ofa_email_change_authentication',
+      {
+        p_challenge_id: challengeId,
+        p_user_id: userId,
+        p_credential_id: storedCredential.credential_id,
+        p_new_counter: newCounter,
+        p_authorization_token_hash: authorizationTokenHash,
+        p_authorization_expires_at: authorizationExpiresAt,
+      }
+    );
+
+    if (authorizationError) {
+      logSupabaseError(
+        'Email-change authorization RPC failed:',
+        authorizationError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to complete passkey verification.',
+      });
+    }
+
+    const result = authorizationResult as {
+      status?: string;
+    } | null;
+
+    if (result?.status !== 'authorized') {
+      return res.status(401).json({
+        success: false,
+        message: 'Passkey verification authorization failed.',
+        code: result?.status || 'AUTHORIZATION_FAILED',
+      });
+    }
+
+    // Return the raw token once. Never persist it in browser storage.
+    return res.status(200).json({
+      success: true,
+      message: 'Passkey reauthentication successful.',
+      authorizationToken,
+      expiresAt: authorizationExpiresAt,
+    });
+  } catch (error) {
+    console.error(
+      'Email-change passkey verification error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected passkey verification error occurred.',
+    });
+  }
+}
+
 export {
   registerOptions,
   registerVerify,
@@ -3578,4 +3984,6 @@ export {
   getSecurityOverview,
   getProfile,
   updateProfile,
+  emailChangePasskeyOptions,
+  verifyEmailChangePasskey,
 };
