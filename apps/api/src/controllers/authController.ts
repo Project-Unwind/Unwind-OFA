@@ -92,6 +92,19 @@ const emailChangePasskeyVerifySchema = z.object({
   response: z.record(z.string(), z.unknown()),
 });
 
+const emailChangeRequestSchema = z.object({
+  newEmail: z
+    .string()
+    .trim()
+    .email('Please provide a valid email address.')
+    .max(254)
+    .transform((value: string) => value.toLowerCase()),
+
+  authorizationToken: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/),
+});
+
 const emailVerificationSchema = z.object({
   token: z.string().min(32).max(256),
 });
@@ -3956,6 +3969,251 @@ async function verifyEmailChangePasskey(
   }
 }
 
+async function requestEmailChange(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  const parsed = emailChangeRequestSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide a valid new email address and passkey authorization.',
+    });
+  }
+
+  const { newEmail, authorizationToken } = parsed.data;
+
+  try {
+    // Hash the short-lived passkey authorization token.
+    // The raw token is never stored in the database.
+    const authorizationTokenHash = createHash('sha256')
+      .update(authorizationToken)
+      .digest('hex');
+
+    // Generate an independent email-verification token.
+    const verificationToken = randomBytes(32).toString('hex');
+
+    const verificationTokenHash = createHash('sha256')
+      .update(verificationToken)
+      .digest('hex');
+
+    const verificationExpiresAt = new Date(
+      Date.now() + 30 * 60 * 1000
+    ).toISOString();
+
+    // Atomically consume passkey authorization and reserve the email.
+    const {
+      data: rpcData,
+      error: rpcError,
+    } = await supabase.rpc('start_ofa_email_change', {
+      p_user_id: userId,
+      p_new_email: newEmail,
+      p_token_hash: verificationTokenHash,
+      p_expires_at: verificationExpiresAt,
+      p_authorization_token_hash: authorizationTokenHash,
+    });
+
+    if (rpcError) {
+      logSupabaseError(
+        'Email-change request RPC failed:',
+        rpcError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to start your email change.',
+      });
+    }
+
+    const result = rpcData as {
+      status?: string;
+      oldEmail?: string;
+      displayName?: string;
+    } | null;
+
+    switch (result?.status) {
+      case 'invalid_request':
+        return res.status(400).json({
+          success: false,
+          message: 'The email-change request is invalid.',
+        });
+
+      case 'invalid_authorization':
+        return res.status(401).json({
+          success: false,
+          message: 'Your passkey authorization is invalid or expired. Please verify your passkey again.',
+        });
+
+      case 'account_unavailable':
+        return res.status(403).json({
+          success: false,
+          message: 'This account cannot change its email address.',
+        });
+
+      case 'email_unchanged':
+        return res.status(409).json({
+          success: false,
+          message: 'This is already your current email address.',
+        });
+
+      case 'email_unavailable':
+        return res.status(409).json({
+          success: false,
+          message: 'This email address is unavailable.',
+        });
+
+      case 'pending':
+        break;
+
+      default:
+        console.error(
+          'Unexpected email-change RPC status:',
+          result?.status
+        );
+
+        return res.status(500).json({
+          success: false,
+          message: 'Unable to process your email-change request.',
+        });
+    }
+
+    // Escape user-controlled content before inserting it into HTML.
+    const displayName = String(
+      result?.displayName || 'there'
+    );
+
+    const safeDisplayName = displayName.replace(
+      /[&<>"']/g,
+      (character) => {
+        const entities: Record<string, string> = {
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        };
+
+        return entities[character] || character;
+      }
+    );
+
+    const frontendUrl = (
+      process.env.FRONTEND_URL || 'http://localhost:3000'
+    ).replace(/\/$/, '');
+
+    const verificationUrl =
+      `${frontendUrl}/verify-email-change?token=${verificationToken}`;
+
+    try {
+      await sendBrevoEmail({
+        toEmail: newEmail,
+        toName: displayName,
+        subject: 'Verify your new Unwind OFA email address',
+
+        htmlContent: `
+          <div style="font-family: Arial, sans-serif; line-height: 1.6;">
+            <h2>Verify your new email address</h2>
+
+            <p>Hello ${safeDisplayName},</p>
+
+            <p>
+              A request was made to change the email address
+              associated with your Unwind OFA account.
+            </p>
+
+            <p>
+              Click the button below to verify your new email address.
+              This link expires in 30 minutes.
+            </p>
+
+            <p>
+              <a
+                href="${verificationUrl}"
+                style="
+                  display: inline-block;
+                  padding: 12px 20px;
+                  background: #16f5d0;
+                  color: #020606;
+                  text-decoration: none;
+                  border-radius: 6px;
+                  font-weight: bold;
+                "
+              >
+                Verify New Email Address
+              </a>
+            </p>
+
+            <p>
+              Your account email will not change until this address
+              has been successfully verified.
+            </p>
+
+            <p>
+              If you did not request this change, you can safely
+              ignore this email.
+            </p>
+
+            <p>— Unwind OFA Security</p>
+          </div>
+        `,
+
+        textContent: `
+Hello ${displayName},
+
+A request was made to change the email address associated with
+your Unwind OFA account.
+
+Verify your new email address using this link:
+
+${verificationUrl}
+
+This link expires in 30 minutes.
+
+Your account email will not change until verification is completed.
+
+If you did not request this change, you can safely ignore this email.
+
+Unwind OFA Security
+        `.trim(),
+      });
+    } catch (emailError) {
+      console.error(
+        'Email-change verification email delivery failed:',
+        getErrorMessage(emailError)
+      );
+
+      return res.status(502).json({
+        success: false,
+        message: 'Your email-change request was reserved, but the verification email could not be delivered. Please restart passkey verification and try again.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'A verification link has been sent to your new email address.',
+    });
+  } catch (error) {
+    console.error(
+      'Email-change request error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred while requesting your email change.',
+    });
+  }
+}
+
 export {
   registerOptions,
   registerVerify,
@@ -3986,4 +4244,5 @@ export {
   updateProfile,
   emailChangePasskeyOptions,
   verifyEmailChangePasskey,
+  requestEmailChange,
 };

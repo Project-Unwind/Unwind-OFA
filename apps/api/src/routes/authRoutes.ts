@@ -36,6 +36,7 @@ import {
   updateProfile,
   emailChangePasskeyOptions,
   verifyEmailChangePasskey,
+  requestEmailChange,
 } from '../controllers/authController';
 
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
@@ -343,6 +344,17 @@ const emailChangePasskeyLimiter = rateLimit({
   },
 });
 
+const emailChangeRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many email-change requests. Please try again later.',
+  },
+});
+
 // Email-change passkey reauthentication
 router.post(
   '/email-change/passkey/options',
@@ -358,6 +370,14 @@ router.post(
   requireAuthenticatedSession,
   emailChangePasskeyLimiter,
   verifyEmailChangePasskey
+);
+
+router.post(
+  '/email-change/request',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  emailChangeRequestLimiter,
+  requestEmailChange
 );
 
 // Recovery routes
