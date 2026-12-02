@@ -720,7 +720,7 @@ const email = parsed.data.email;
         'hex'
       ),
 
-      userName: `ofa-${userId}`,
+      userName: email,
       userDisplayName: displayName,
 
       attestationType: 'none',
@@ -3116,8 +3116,8 @@ if (attemptError || !attempt || !hasValidExclusiveProof) {
 
     const { data: user, error: userError } = await supabase
       .from('ofa_users')
-      .select(
-  'id, display_name, registration_completed_at, disabled_at, email_verified_at'
+   .select(
+  'id, display_name, email, registration_completed_at, disabled_at, email_verified_at'
 )
       .eq('id', attempt.user_id)
       .maybeSingle();
@@ -3144,7 +3144,7 @@ const options = await generateRegistrationOptions({
     'hex'
   ),
 
-  userName: `ofa-${user.id}`,
+  userName: user.email,
   userDisplayName: user.display_name,
 
   attestationType: 'none',
@@ -3575,7 +3575,7 @@ async function addPasskeyOptions(req: Request, res: Response) {
         'hex'
       ),
 
-      userName: `ofa-${user.id}`,
+      userName: user.email,
       userDisplayName: user.display_name,
 
       attestationType: 'none',
