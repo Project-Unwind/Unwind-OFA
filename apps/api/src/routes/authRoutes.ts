@@ -51,7 +51,7 @@ const TRUSTED_FRONTEND_ORIGIN = new URL(
   process.env.FRONTEND_URL || 'http://localhost:3000'
 ).origin;
 
-// Reject cookie-authenticated requests from untrusted origins.
+// Reject requests from untrusted origins.
 function requireTrustedOrigin(
   req: Request,
   res: Response,
@@ -197,6 +197,7 @@ const addPasskeyVerifyLimiter = rateLimit({
   },
 });
 
+// Emergency lock
 router.post(
   '/emergency-lock',
   requireTrustedOrigin,
@@ -207,12 +208,14 @@ router.post(
 // Registration
 router.post(
   '/register/options',
+  requireTrustedOrigin,
   registrationOptionsLimiter,
   registerOptions
 );
 
 router.post(
   '/register/verify',
+  requireTrustedOrigin,
   registrationVerifyLimiter,
   registerVerify
 );
@@ -220,12 +223,14 @@ router.post(
 // Passkey sign-in
 router.post(
   '/login/options',
+  requireTrustedOrigin,
   loginOptionsLimiter,
   loginOptions
 );
 
 router.post(
   '/login/verify',
+  requireTrustedOrigin,
   loginVerifyLimiter,
   loginVerify
 );
@@ -253,24 +258,24 @@ const sessionManagementLimiter = rateLimit({
 router.get(
   '/sessions',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   sessionManagementLimiter,
+  requireAuthenticatedSession,
   listSessions
 );
 
 router.delete(
   '/sessions/:sessionId',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   sessionManagementLimiter,
+  requireAuthenticatedSession,
   revokeSession
 );
 
 router.delete(
   '/sessions',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   sessionManagementLimiter,
+  requireAuthenticatedSession,
   revokeAllSessions
 );
 
@@ -331,6 +336,7 @@ const recoveryCompletionLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Email change rate limiters
 const emailChangePasskeyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -353,6 +359,7 @@ const emailChangeRequestLimiter = rateLimit({
   },
 });
 
+// Account deletion rate limiters
 const accountDeletionPasskeyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -379,24 +386,24 @@ const accountDeletionLimiter = rateLimit({
 router.post(
   '/email-change/passkey/options',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   emailChangePasskeyLimiter,
+  requireAuthenticatedSession,
   emailChangePasskeyOptions
 );
 
 router.post(
   '/email-change/passkey/verify',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   emailChangePasskeyLimiter,
+  requireAuthenticatedSession,
   verifyEmailChangePasskey
 );
 
 router.post(
   '/email-change/request',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   emailChangeRequestLimiter,
+  requireAuthenticatedSession,
   requestEmailChange
 );
 
@@ -407,27 +414,28 @@ router.post(
   verifyEmailChange
 );
 
+// Account deletion
 router.post(
   '/account-deletion/passkey/options',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   accountDeletionPasskeyLimiter,
+  requireAuthenticatedSession,
   accountDeletionPasskeyOptions
 );
 
 router.post(
   '/account-deletion/passkey/verify',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   accountDeletionPasskeyLimiter,
+  requireAuthenticatedSession,
   verifyAccountDeletionPasskey
 );
 
 router.delete(
   '/account',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   accountDeletionLimiter,
+  requireAuthenticatedSession,
   deleteAccount
 );
 
@@ -492,6 +500,7 @@ router.post(
 router.get(
   '/passkeys',
   requireTrustedOrigin,
+  sessionManagementLimiter,
   requireAuthenticatedSession,
   listPasskeys
 );
@@ -499,56 +508,58 @@ router.get(
 router.patch(
   '/passkeys/:credentialId',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   passkeyRenameLimiter,
+  requireAuthenticatedSession,
   renamePasskey
 );
 
 router.delete(
   '/passkeys/:credentialId',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   passkeyRevokeLimiter,
+  requireAuthenticatedSession,
   revokePasskey
 );
 
 router.post(
   '/passkeys/add/options',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   addPasskeyOptionsLimiter,
+  requireAuthenticatedSession,
   addPasskeyOptions
 );
 
 router.post(
   '/passkeys/add/verify',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   addPasskeyVerifyLimiter,
+  requireAuthenticatedSession,
   verifyAddPasskey
 );
 
+// Profile
 router.get(
   '/profile',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   sessionManagementLimiter,
+  requireAuthenticatedSession,
   getProfile
 );
 
 router.patch(
   '/profile',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   sessionManagementLimiter,
+  requireAuthenticatedSession,
   updateProfile
 );
 
+// Security overview
 router.get(
   '/security-overview',
   requireTrustedOrigin,
-  requireAuthenticatedSession,
   sessionManagementLimiter,
+  requireAuthenticatedSession,
   getSecurityOverview
 );
 
