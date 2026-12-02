@@ -38,6 +38,9 @@ import {
   verifyEmailChangePasskey,
   requestEmailChange,
   verifyEmailChange,
+  accountDeletionPasskeyOptions,
+  verifyAccountDeletionPasskey,
+  deleteAccount,
 } from '../controllers/authController';
 
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
@@ -356,6 +359,28 @@ const emailChangeRequestLimiter = rateLimit({
   },
 });
 
+const accountDeletionPasskeyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many account deletion verification attempts. Please try again later.',
+  },
+});
+
+const accountDeletionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many account deletion requests. Please try again later.',
+  },
+});
+
 // Email-change passkey reauthentication
 router.post(
   '/email-change/passkey/options',
@@ -386,6 +411,30 @@ router.post(
   requireTrustedOrigin,
   emailVerificationLimiter,
   verifyEmailChange
+);
+
+router.post(
+  '/account-deletion/passkey/options',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  accountDeletionPasskeyLimiter,
+  accountDeletionPasskeyOptions
+);
+
+router.post(
+  '/account-deletion/passkey/verify',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  accountDeletionPasskeyLimiter,
+  verifyAccountDeletionPasskey
+);
+
+router.delete(
+  '/account',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  accountDeletionLimiter,
+  deleteAccount
 );
 
 // Recovery routes

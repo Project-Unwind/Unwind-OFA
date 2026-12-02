@@ -167,6 +167,482 @@ const updateProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(60),
 });
 
+const accountDeletionPasskeyVerifySchema = z.object({
+  challengeId: z.string().uuid(),
+  response: z.record(z.string(), z.unknown()),
+});
+
+const deleteAccountSchema = z.object({
+  authorizationToken: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/),
+  confirmation: z.literal('DELETE MY ACCOUNT'),
+});
+
+async function verifyAccountDeletionPasskey(
+  req: Request,
+  res: Response
+) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  const parsed = accountDeletionPasskeyVerifySchema.safeParse(
+    req.body
+  );
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid passkey verification request.',
+    });
+  }
+
+  const { challengeId, response } = parsed.data;
+
+  try {
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .select(
+        'id, challenge, user_id, ceremony, expires_at, consumed_at'
+      )
+      .eq('id', challengeId)
+      .eq('user_id', userId)
+      .eq('ceremony', 'account_deletion_authentication')
+      .maybeSingle();
+
+    if (
+      challengeError ||
+      !challengeRecord ||
+      challengeRecord.consumed_at ||
+      new Date(challengeRecord.expires_at).getTime() <= Date.now()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Passkey verification challenge is invalid or expired.',
+      });
+    }
+
+    const credentialId =
+      typeof response.id === 'string'
+        ? response.id
+        : typeof response.rawId === 'string'
+          ? response.rawId
+          : null;
+
+    if (!credentialId) {
+      return res.status(400).json({
+        success: false,
+        message: 'No passkey credential was provided.',
+      });
+    }
+
+    const {
+      data: storedCredential,
+      error: credentialError,
+    } = await supabase
+      .from('ofa_passkey_credentials')
+      .select(
+        'credential_id, user_id, public_key, counter, transports'
+      )
+      .eq('credential_id', credentialId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (credentialError || !storedCredential) {
+      return res.status(401).json({
+        success: false,
+        message:
+          'This passkey is not registered to your account.',
+      });
+    }
+
+    const storedCounter = Number(storedCredential.counter);
+
+    if (
+      !Number.isSafeInteger(storedCounter) ||
+      storedCounter < 0
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid stored authenticator counter.',
+      });
+    }
+
+    // Validate the optional WebAuthn user handle.
+    const suppliedUserHandle = response.userHandle;
+
+    if (
+      suppliedUserHandle !== undefined &&
+      suppliedUserHandle !== null &&
+      suppliedUserHandle !== ''
+    ) {
+      if (
+        typeof suppliedUserHandle !== 'string' ||
+        !/^[A-Za-z0-9_-]+$/.test(suppliedUserHandle)
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid passkey account handle.',
+        });
+      }
+
+      const decodedUserHandle = Buffer.from(
+        suppliedUserHandle,
+        'base64url'
+      );
+
+      if (
+        decodedUserHandle.toString('base64url') !==
+        suppliedUserHandle
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid passkey account handle.',
+        });
+      }
+
+      const expectedUserHandle = Buffer.from(
+        userId.replace(/-/g, ''),
+        'hex'
+      );
+
+      if (
+        decodedUserHandle.length !== expectedUserHandle.length ||
+        !decodedUserHandle.equals(expectedUserHandle)
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Passkey account verification failed.',
+        });
+      }
+    }
+
+    // Verify the WebAuthn assertion.
+    let verification;
+
+    try {
+      verification = await verifyAuthenticationResponse({
+        response:
+          response as unknown as AuthenticationResponseJSON,
+
+        expectedChallenge: challengeRecord.challenge,
+        expectedOrigin: webauthnConfig.expectedOrigin,
+        expectedRPID: webauthnConfig.rpID,
+
+        credential: {
+          id: storedCredential.credential_id,
+
+          publicKey: Buffer.from(
+            storedCredential.public_key,
+            'base64url'
+          ),
+
+          counter: storedCounter,
+          transports: storedCredential.transports || [],
+        },
+
+        requireUserVerification: true,
+      });
+    } catch (verificationError) {
+      console.warn(
+        'Account-deletion passkey verification rejected:',
+        getErrorMessage(verificationError)
+      );
+
+      return res.status(401).json({
+        success: false,
+        message:
+          'Passkey verification failed. Please try again.',
+      });
+    }
+
+    if (
+      !verification.verified ||
+      !verification.authenticationInfo ||
+      !verification.authenticationInfo.userVerified
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Passkey authentication was unsuccessful.',
+      });
+    }
+
+    const newCounter =
+      verification.authenticationInfo.newCounter;
+
+    if (
+      !Number.isSafeInteger(newCounter) ||
+      newCounter < 0
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid authenticator counter.',
+      });
+    }
+
+    // Generate a short-lived authorization token.
+    const authorizationToken = randomBytes(32).toString(
+      'base64url'
+    );
+
+    // Store only the SHA-256 hash.
+    const authorizationTokenHash = createHash('sha256')
+      .update(authorizationToken)
+      .digest('hex');
+
+    const authorizationExpiresAt = new Date(
+      Date.now() + 5 * 60 * 1000
+    ).toISOString();
+
+    // Atomically consume challenge, update counter,
+    // and issue account-deletion authorization.
+    const {
+      data: authorizationResult,
+      error: authorizationError,
+    } = await supabase.rpc(
+      'complete_ofa_account_deletion_authentication',
+      {
+        p_challenge_id: challengeId,
+        p_user_id: userId,
+        p_credential_id: storedCredential.credential_id,
+        p_new_counter: newCounter,
+        p_authorization_token_hash: authorizationTokenHash,
+        p_authorization_expires_at: authorizationExpiresAt,
+      }
+    );
+
+    if (authorizationError) {
+      logSupabaseError(
+        'Account-deletion authorization RPC failed:',
+        authorizationError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to complete passkey verification.',
+      });
+    }
+
+    const result = authorizationResult as {
+      status?: string;
+    } | null;
+
+    if (result?.status !== 'authorized') {
+      return res.status(401).json({
+        success: false,
+        message:
+          'Passkey verification authorization failed.',
+        code: result?.status || 'AUTHORIZATION_FAILED',
+      });
+    }
+
+    // Return the raw token once. Do not store it in browser storage.
+    return res.status(200).json({
+      success: true,
+      message: 'Passkey reauthentication successful.',
+      authorizationToken,
+      expiresAt: authorizationExpiresAt,
+    });
+  } catch (error) {
+    console.error(
+      'Account-deletion passkey verification error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message:
+        'An unexpected passkey verification error occurred.',
+    });
+  }
+}
+
+async function deleteAccount(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  const parsed = deleteAccountSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message:
+        'Provide a valid passkey authorization and type DELETE MY ACCOUNT exactly.',
+    });
+  }
+
+  try {
+    const authorizationTokenHash = createHash('sha256')
+      .update(parsed.data.authorizationToken)
+      .digest('hex');
+
+    const {
+      data: rpcData,
+      error: rpcError,
+    } = await supabase.rpc('delete_ofa_account', {
+      p_user_id: userId,
+      p_authorization_token_hash: authorizationTokenHash,
+    });
+
+    if (rpcError) {
+      logSupabaseError(
+        'Account deletion RPC failed:',
+        rpcError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          'Unable to delete your account. Please try again.',
+      });
+    }
+
+    const result = rpcData as {
+      status?: string;
+      email?: string;
+      displayName?: string;
+    } | null;
+
+    switch (result?.status) {
+      case 'invalid_request':
+        return res.status(400).json({
+          success: false,
+          message: 'The account-deletion request is invalid.',
+        });
+
+      case 'invalid_authorization':
+        return res.status(401).json({
+          success: false,
+          message:
+            'Your passkey authorization is invalid or expired. Please verify your passkey again.',
+        });
+
+      case 'account_unavailable':
+        return res.status(403).json({
+          success: false,
+          message:
+            'This account cannot be deleted at this time.',
+        });
+
+      case 'deleted':
+        break;
+
+      default:
+        console.error(
+          'Unexpected account-deletion RPC status:',
+          result?.status
+        );
+
+        return res.status(500).json({
+          success: false,
+          message:
+            'Unable to process your account-deletion request.',
+        });
+    }
+
+    // The database has deleted the account and dependent records.
+    clearSessionCookie(res);
+
+    // Send a best-effort confirmation email.
+    if (
+      result &&
+      typeof result.email === 'string' &&
+      result.email.length > 0 &&
+      typeof result.displayName === 'string'
+    ) {
+      const displayName = result.displayName;
+
+      const safeDisplayName = displayName.replace(
+        /[&<>"']/g,
+        (character) => {
+          const entities: Record<string, string> = {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;',
+          };
+
+          return entities[character] || character;
+        }
+      );
+
+      try {
+        await sendBrevoEmail({
+          toEmail: result.email,
+          toName: displayName,
+          subject:
+            'Your Unwind OFA account has been deleted',
+
+          htmlContent: `
+            <div style="font-family: Arial, sans-serif; line-height: 1.6;">
+              <h2>Account deletion confirmed</h2>
+              <p>Hello ${safeDisplayName},</p>
+              <p>Your Unwind OFA account has been permanently deleted.</p>
+              <p>Associated account data and active sessions have been removed.</p>
+              <p>If you did not request this action, contact Unwind OFA support.</p>
+              <p>— Unwind OFA Security</p>
+            </div>
+          `,
+
+          textContent: `
+Hello ${displayName},
+
+Your Unwind OFA account has been permanently deleted.
+Associated account data and active sessions have been removed.
+
+If you did not request this action, contact Unwind OFA support.
+
+Unwind OFA Security
+          `.trim(),
+        });
+      } catch (emailError) {
+        console.error(
+          'Account-deletion confirmation email failed:',
+          getErrorMessage(emailError)
+        );
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message:
+        'Your Unwind OFA account has been permanently deleted.',
+    });
+  } catch (error) {
+    console.error(
+      'Account deletion error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message:
+        'An unexpected error occurred while deleting your account.',
+    });
+  }
+}
+
 async function deletePendingUser(userId: string): Promise<void> {
   try {
     await supabase
@@ -3691,6 +4167,133 @@ async function emailChangePasskeyOptions(
   }
 }
 
+async function accountDeletionPasskeyOptions(
+  req: Request,
+  res: Response
+) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  try {
+    // Verify that the account is eligible for deletion.
+    const { data: user, error: userError } = await supabase
+      .from('ofa_users')
+      .select(
+        'id, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
+      )
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (
+      userError ||
+      !user ||
+      !user.registration_completed_at ||
+      user.disabled_at ||
+      !user.email_verified_at ||
+      user.emergency_locked_at
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account cannot be deleted at this time.',
+      });
+    }
+
+    // Retrieve only this account's registered passkeys.
+    const {
+      data: credentials,
+      error: credentialsError,
+    } = await supabase
+      .from('ofa_passkey_credentials')
+      .select('credential_id, transports')
+      .eq('user_id', userId);
+
+    if (credentialsError) {
+      logSupabaseError(
+        'Account-deletion passkey lookup failed:',
+        credentialsError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve your registered passkeys.',
+      });
+    }
+
+    if (!credentials?.length) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'No registered passkey is available for account deletion.',
+      });
+    }
+
+    // Generate WebAuthn authentication options.
+    const options = await generateAuthenticationOptions({
+      rpID: webauthnConfig.rpID,
+      userVerification: 'required',
+      timeout: 60000,
+      allowCredentials: credentials.map((credential) => ({
+        id: credential.credential_id,
+        transports: credential.transports || [],
+      })),
+    });
+
+    // Create a five-minute challenge.
+    const expiresAt = new Date(
+      Date.now() + 5 * 60 * 1000
+    ).toISOString();
+
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .insert({
+        challenge: options.challenge,
+        user_id: userId,
+        ceremony: 'account_deletion_authentication',
+        expires_at: expiresAt,
+      })
+      .select('id')
+      .single();
+
+    if (challengeError || !challengeRecord) {
+      logSupabaseError(
+        'Account-deletion challenge creation failed:',
+        challengeError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to start passkey verification.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      challengeId: challengeRecord.id,
+      options,
+    });
+  } catch (error) {
+    console.error(
+      'Account-deletion passkey options error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to generate passkey verification options.',
+    });
+  }
+}
 
 async function verifyEmailChangePasskey(
   req: Request,
@@ -4420,4 +5023,7 @@ export {
   verifyEmailChangePasskey,
   requestEmailChange,
   verifyEmailChange,
+  accountDeletionPasskeyOptions,
+  verifyAccountDeletionPasskey,
+  deleteAccount,
 };
