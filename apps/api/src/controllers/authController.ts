@@ -145,6 +145,10 @@ const addPasskeyVerifySchema = z.object({
   response: z.record(z.string(), z.unknown()),
 });
 
+const updateProfileSchema = z.object({
+  displayName: z.string().trim().min(2).max(60),
+});
+
 async function deletePendingUser(userId: string): Promise<void> {
   try {
     await supabase
@@ -1420,6 +1424,76 @@ async function getProfile(req: Request, res: Response) {
     });
   } catch (error) {
     console.error('Get profile error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred.',
+    });
+  }
+}
+
+async function updateProfile(req: Request, res: Response) {
+  try {
+    const userId = req.authUserId;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.',
+      });
+    }
+
+    const validation = updateProfileSchema.safeParse(req.body);
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: 'Display name must be between 2 and 60 characters.',
+      });
+    }
+
+    const { displayName } = validation.data;
+
+    const { data: user, error } = await supabase
+      .from('ofa_users')
+      .update({
+        display_name: displayName,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', userId)
+      .select(
+        'display_name, email, email_verified_at, created_at'
+      )
+      .maybeSingle();
+
+    if (error) {
+      console.error('Profile update failed:', error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to update your profile.',
+      });
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'Account not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your display name has been updated.',
+      profile: {
+        displayName: user.display_name,
+        email: user.email,
+        emailVerified: Boolean(user.email_verified_at),
+        createdAt: user.created_at ?? null,
+      },
+    });
+  } catch (error) {
+    console.error('Update profile error:', error);
 
     return res.status(500).json({
       success: false,
@@ -3503,5 +3577,5 @@ export {
   revokeAllSessions,
   getSecurityOverview,
   getProfile,
-
+  updateProfile,
 };

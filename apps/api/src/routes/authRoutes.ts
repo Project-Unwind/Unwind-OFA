@@ -33,6 +33,7 @@ import {
   revokeAllSessions,
   getSecurityOverview,
   getProfile,
+  updateProfile,
 } from '../controllers/authController';
 
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
@@ -432,6 +433,14 @@ router.get(
   requireAuthenticatedSession,
   sessionManagementLimiter,
   getProfile
+);
+
+router.patch(
+  '/profile',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  sessionManagementLimiter,
+  updateProfile
 );
 
 router.get(
