@@ -4214,6 +4214,180 @@ Unwind OFA Security
   }
 }
 
+async function verifyEmailChange(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+
+  const parsed = emailVerificationSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid email-change verification request.',
+    });
+  }
+
+  try {
+    const tokenHash = createHash('sha256')
+      .update(parsed.data.token)
+      .digest('hex');
+
+    // Atomically verify the token and update the primary email.
+    const {
+      data: rpcData,
+      error: rpcError,
+    } = await supabase.rpc('complete_ofa_email_change', {
+      p_token_hash: tokenHash,
+    });
+
+    if (rpcError) {
+      logSupabaseError(
+        'Email-change completion RPC failed:',
+        rpcError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to complete your email change.',
+      });
+    }
+
+    const result = rpcData as {
+      status?: string;
+      oldEmail?: string;
+      newEmail?: string;
+      displayName?: string;
+    } | null;
+
+    switch (result?.status) {
+      case 'invalid_token':
+      case 'invalid_or_expired':
+        return res.status(400).json({
+          success: false,
+          message: 'This email-change verification link is invalid, expired, or already used.',
+        });
+
+      case 'account_unavailable':
+        return res.status(403).json({
+          success: false,
+          message: 'This account cannot complete the email change.',
+        });
+
+      case 'email_unavailable':
+        return res.status(409).json({
+          success: false,
+          message: 'This email address is no longer available.',
+        });
+
+      case 'completed':
+        break;
+
+      default:
+        console.error(
+          'Unexpected email-change completion status:',
+          result?.status
+        );
+
+        return res.status(500).json({
+          success: false,
+          message: 'Unable to process your email-change verification.',
+        });
+    }
+
+    // The database update has succeeded.
+    // Notify the previous email address as a security precaution.
+    if (result.oldEmail) {
+      const displayName = String(
+        result.displayName || 'there'
+      );
+
+      const safeDisplayName = displayName.replace(
+        /[&<>"']/g,
+        (character) => {
+          const entities: Record<string, string> = {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;',
+          };
+
+          return entities[character] || character;
+        }
+      );
+
+      try {
+        await sendBrevoEmail({
+          toEmail: result.oldEmail,
+          toName: displayName,
+          subject: 'Your Unwind OFA email address was changed',
+
+          htmlContent: `
+            <div style="font-family: Arial, sans-serif; line-height: 1.6;">
+              <h2>Account email address changed</h2>
+
+              <p>Hello ${safeDisplayName},</p>
+
+              <p>
+                The email address associated with your Unwind OFA
+                account has been successfully changed.
+              </p>
+
+              <p>
+                If you did not authorize this change, secure your
+                account immediately using your available recovery
+                methods and contact Unwind OFA support.
+              </p>
+
+              <p>
+                Your previous email address is no longer associated
+                with this account.
+              </p>
+
+              <p>— Unwind OFA Security</p>
+            </div>
+          `,
+
+          textContent: `
+Hello ${displayName},
+
+The email address associated with your Unwind OFA account
+has been successfully changed.
+
+If you did not authorize this change, secure your account
+immediately using your available recovery methods and contact
+Unwind OFA support.
+
+Your previous email address is no longer associated with this account.
+
+Unwind OFA Security
+          `.trim(),
+        });
+      } catch (emailError) {
+        console.error(
+          'Previous email security notification failed:',
+          getErrorMessage(emailError)
+        );
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your email address has been changed successfully.',
+    });
+  } catch (error) {
+    console.error(
+      'Email-change verification error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected email-change verification error occurred.',
+    });
+  }
+}
+
 export {
   registerOptions,
   registerVerify,
@@ -4245,4 +4419,5 @@ export {
   emailChangePasskeyOptions,
   verifyEmailChangePasskey,
   requestEmailChange,
+  verifyEmailChange,
 };

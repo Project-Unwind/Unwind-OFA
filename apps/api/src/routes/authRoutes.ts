@@ -37,6 +37,7 @@ import {
   emailChangePasskeyOptions,
   verifyEmailChangePasskey,
   requestEmailChange,
+  verifyEmailChange,
 } from '../controllers/authController';
 
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
@@ -378,6 +379,13 @@ router.post(
   requireAuthenticatedSession,
   emailChangeRequestLimiter,
   requestEmailChange
+);
+
+router.post(
+  '/email-change/verify',
+  requireTrustedOrigin,
+  emailVerificationLimiter,
+  verifyEmailChange
 );
 
 // Recovery routes
