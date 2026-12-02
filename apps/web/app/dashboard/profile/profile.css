@@ -412,3 +412,141 @@
     justify-content: center;
   }
 }
+
+/* Display name editing */
+
+.profile-name-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 10px;
+}
+
+.profile-name-editor input {
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 13px;
+  border: 1px solid rgba(22, 245, 208, 0.35);
+  border-radius: 10px;
+  outline: none;
+  background: #071010;
+  color: #f1fffc;
+  font: inherit;
+  font-size: 15px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.profile-name-editor input:focus {
+  border-color: #16f5d0;
+  box-shadow: 0 0 0 3px rgba(22, 245, 208, 0.09);
+}
+
+.profile-name-editor input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.profile-character-count {
+  align-self: flex-end;
+  color: #78918c;
+  font-size: 11px;
+}
+
+.profile-edit-button,
+.profile-save-button,
+.profile-cancel-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.profile-edit-button {
+  margin-top: 10px;
+  border: 1px solid rgba(22, 245, 208, 0.25);
+  background: rgba(22, 245, 208, 0.06);
+  color: #16f5d0;
+}
+
+.profile-edit-button:hover {
+  border-color: #16f5d0;
+  background: rgba(22, 245, 208, 0.12);
+}
+
+.profile-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.profile-save-button {
+  border: 1px solid #16f5d0;
+  background: #16f5d0;
+  color: #020606;
+}
+
+.profile-save-button:hover:not(:disabled) {
+  background: #b7fff2;
+  border-color: #b7fff2;
+}
+
+.profile-cancel-button {
+  border: 1px solid rgba(183, 255, 242, 0.2);
+  background: transparent;
+  color: #b7fff2;
+}
+
+.profile-cancel-button:hover:not(:disabled) {
+  border-color: rgba(183, 255, 242, 0.5);
+  background: rgba(183, 255, 242, 0.05);
+}
+
+.profile-save-button:disabled,
+.profile-cancel-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.profile-save-error {
+  margin: 0;
+  color: #ff9999;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.profile-save-success {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 18px;
+  border-bottom: 1px solid rgba(22, 245, 208, 0.12);
+  background: rgba(22, 245, 208, 0.045);
+  color: #16f5d0;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .profile-name-editor {
+    max-width: 100%;
+  }
+
+  .profile-editor-actions {
+    width: 100%;
+  }
+
+  .profile-save-button,
+  .profile-cancel-button {
+    flex: 1;
+  }
+}

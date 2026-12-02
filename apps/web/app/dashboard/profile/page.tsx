@@ -13,6 +13,9 @@ import {
   KeyRound,
   Monitor,
   ArrowUpRight,
+  Pencil,
+  Save,
+  X,
 } from 'lucide-react';
 
 import './profile.css';
@@ -31,9 +34,7 @@ interface ProfileResponse {
 }
 
 function formatDate(value: string | null): string {
-  if (!value) {
-    return 'Not available';
-  }
+  if (!value) return 'Not available';
 
   const date = new Date(value);
 
@@ -50,6 +51,11 @@ export default function ProfilePage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [editingName, setEditingName] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -71,6 +77,7 @@ export default function ProfilePage() {
       }
 
       setProfile(result.profile);
+      setDisplayName(result.profile.displayName);
     } catch (loadError: unknown) {
       setError(
         loadError instanceof Error
@@ -85,6 +92,74 @@ export default function ProfilePage() {
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  const startEditing = () => {
+    if (!profile) return;
+
+    setDisplayName(profile.displayName);
+    setSaveMessage('');
+    setSaveError('');
+    setEditingName(true);
+  };
+
+  const cancelEditing = () => {
+    setDisplayName(profile?.displayName ?? '');
+    setSaveError('');
+    setEditingName(false);
+  };
+
+  const saveDisplayName = async () => {
+    const trimmedName = displayName.trim();
+
+    if (trimmedName.length < 2 || trimmedName.length > 60) {
+      setSaveError('Display name must be between 2 and 60 characters.');
+      return;
+    }
+
+    if (trimmedName === profile?.displayName) {
+      setEditingName(false);
+      setSaveError('');
+      return;
+    }
+
+    setSaving(true);
+    setSaveError('');
+    setSaveMessage('');
+
+    try {
+      const response = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          displayName: trimmedName,
+        }),
+      });
+
+      const result: ProfileResponse = await response.json();
+
+      if (!response.ok || !result.success || !result.profile) {
+        throw new Error(
+          result.message || 'Unable to update your display name.',
+        );
+      }
+
+      setProfile(result.profile);
+      setDisplayName(result.profile.displayName);
+      setEditingName(false);
+      setSaveMessage('Your display name has been updated.');
+    } catch (updateError: unknown) {
+      setSaveError(
+        updateError instanceof Error
+          ? updateError.message
+          : 'Unable to update your display name.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <main className="profile-page">
@@ -106,7 +181,7 @@ export default function ProfilePage() {
           type="button"
           className="profile-refresh-button"
           onClick={() => void loadProfile()}
-          disabled={loading}
+          disabled={loading || saving}
         >
           <RefreshCw
             size={16}
@@ -181,10 +256,85 @@ export default function ProfilePage() {
 
                 <div className="profile-detail-copy">
                   <span>DISPLAY NAME</span>
-                  <h3>{profile.displayName || 'Not available'}</h3>
-                  <p>Your registered account display name.</p>
+
+                  {editingName ? (
+                    <div className="profile-name-editor">
+                      <input
+                        type="text"
+                        value={displayName}
+                        onChange={(event) => {
+                          setDisplayName(event.target.value);
+                          setSaveError('');
+                          setSaveMessage('');
+                        }}
+                        maxLength={60}
+                        minLength={2}
+                        autoComplete="name"
+                        aria-label="Display name"
+                        disabled={saving}
+                        autoFocus
+                      />
+
+                      <span className="profile-character-count">
+                        {displayName.length}/60
+                      </span>
+
+                      <div className="profile-editor-actions">
+                        <button
+                          type="button"
+                          className="profile-save-button"
+                          onClick={() => void saveDisplayName()}
+                          disabled={saving}
+                        >
+                          {saving ? (
+                            <RefreshCw size={15} className="profile-spin" />
+                          ) : (
+                            <Save size={15} />
+                          )}
+                          {saving ? 'Saving...' : 'Save'}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="profile-cancel-button"
+                          onClick={cancelEditing}
+                          disabled={saving}
+                        >
+                          <X size={15} />
+                          Cancel
+                        </button>
+                      </div>
+
+                      {saveError && (
+                        <p className="profile-save-error" role="alert">
+                          {saveError}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <h3>{profile.displayName || 'Not available'}</h3>
+                      <p>Your registered account display name.</p>
+
+                      <button
+                        type="button"
+                        className="profile-edit-button"
+                        onClick={startEditing}
+                      >
+                        <Pencil size={14} />
+                        Edit name
+                      </button>
+                    </>
+                  )}
                 </div>
               </article>
+
+              {saveMessage && (
+                <div className="profile-save-success" role="status">
+                  <CheckCircle2 size={16} />
+                  {saveMessage}
+                </div>
+              )}
 
               <article className="profile-detail-row">
                 <div className="profile-detail-icon">
