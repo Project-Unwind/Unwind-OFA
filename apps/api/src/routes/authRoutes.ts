@@ -32,6 +32,7 @@ import {
   revokeSession,
   revokeAllSessions,
   getSecurityOverview,
+  getProfile,
 } from '../controllers/authController';
 
 import { requireAuthenticatedSession } from '../middleware/authMiddleware';
@@ -423,6 +424,14 @@ router.post(
   requireAuthenticatedSession,
   addPasskeyVerifyLimiter,
   verifyAddPasskey
+);
+
+router.get(
+  '/profile',
+  requireTrustedOrigin,
+  requireAuthenticatedSession,
+  sessionManagementLimiter,
+  getProfile
 );
 
 router.get(

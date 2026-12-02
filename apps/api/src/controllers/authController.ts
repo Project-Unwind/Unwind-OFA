@@ -1374,6 +1374,60 @@ async function logout(req: Request, res: Response) {
   }
 }
 
+async function getProfile(req: Request, res: Response) {
+  try {
+    const userId = req.authUserId;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.',
+      });
+    }
+
+    const { data: user, error } = await supabase
+      .from('ofa_users')
+      .select(
+        'display_name, email, email_verified_at, created_at'
+      )
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (error) {
+      console.error('Profile lookup failed:', error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to load account profile.',
+      });
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'Account not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      profile: {
+        displayName: user.display_name,
+        email: user.email,
+        emailVerified: Boolean(user.email_verified_at),
+        createdAt: user.created_at ?? null,
+      },
+    });
+  } catch (error) {
+    console.error('Get profile error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected error occurred.',
+    });
+  }
+}
+
 // --------------------------------------------------
 // SESSION MANAGEMENT
 // --------------------------------------------------
@@ -3448,4 +3502,6 @@ export {
   revokeSession,
   revokeAllSessions,
   getSecurityOverview,
+  getProfile,
+
 };
