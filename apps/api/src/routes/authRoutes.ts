@@ -274,12 +274,6 @@ router.delete(
   revokeAllSessions
 );
 
-router.post(
-  '/logout',
-  requireTrustedOrigin,
-  logout
-);
-
 // Recovery rate limiters
 const recoveryStartLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
