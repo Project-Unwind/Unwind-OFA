@@ -1357,16 +1357,16 @@ async function logout(req: Request, res: Response) {
 // --------------------------------------------------
 
 async function getSecurityOverview(req: Request, res: Response) {
-  const userId = req.authUserId;
-
-  if (!userId) {
-    return res.status(401).json({
-      success: false,
-      message: 'Authentication is required.',
-    });
-  }
-
   try {
+    const userId = req.authUserId;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.',
+      });
+    }
+
     const now = new Date().toISOString();
 
     const [
@@ -1377,7 +1377,7 @@ async function getSecurityOverview(req: Request, res: Response) {
       supabase
         .from('ofa_users')
         .select(
-          'created_at, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
+          'email_verified_at, disabled_at, emergency_locked_at, registration_completed_at, created_at'
         )
         .eq('id', userId)
         .maybeSingle(),
@@ -1403,14 +1403,14 @@ async function getSecurityOverview(req: Request, res: Response) {
 
     if (userError || passkeyError || sessionError) {
       console.error('Security overview lookup failed:', {
-        user: userError?.message,
-        passkeys: passkeyError?.message,
-        sessions: sessionError?.message,
+        userError,
+        passkeyError,
+        sessionError,
       });
 
       return res.status(500).json({
         success: false,
-        message: 'Unable to retrieve your security overview.',
+        message: 'Unable to load account security information.',
       });
     }
 
@@ -1425,7 +1425,7 @@ async function getSecurityOverview(req: Request, res: Response) {
       success: true,
       overview: {
         account: {
-          createdAt: user.created_at,
+          createdAt: user.created_at ?? null,
           registrationComplete: Boolean(
             user.registration_completed_at
           ),
@@ -1440,14 +1440,11 @@ async function getSecurityOverview(req: Request, res: Response) {
       },
     });
   } catch (error) {
-    console.error(
-      'Security overview error:',
-      getErrorMessage(error)
-    );
+    console.error('Get security overview error:', error);
 
     return res.status(500).json({
       success: false,
-      message: 'An unexpected security overview error occurred.',
+      message: 'An unexpected error occurred.',
     });
   }
 }
@@ -3432,5 +3429,4 @@ export {
   revokeSession,
   revokeAllSessions,
   getSecurityOverview,
-
 };
