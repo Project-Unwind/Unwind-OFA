@@ -93,6 +93,19 @@
   color: #020606;
   font-weight: 700;
   text-decoration: none;
+    border: none;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background 0.2s ease;
+}
+
+.verify-email-button:hover {
+  background: #b7fff2;
+}
+
+.verify-email-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .verify-email-footer {

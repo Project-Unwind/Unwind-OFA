@@ -94,6 +94,14 @@
   font-weight: 700;
   text-decoration: none;
   transition: background 0.2s ease;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.verify-email-change-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .verify-email-change-button:hover {

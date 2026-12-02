@@ -1071,6 +1071,8 @@ This link expires in 30 minutes and can only be used once.
 }
 
 async function verifyEmail(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   const parsed = emailVerificationSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -1187,6 +1189,8 @@ Security reminder: Never share your passkey or account recovery codes with anyon
     });
   }
 }
+
+
 
 // --------------------------------------------------
 // PASSKEY SIGN-IN

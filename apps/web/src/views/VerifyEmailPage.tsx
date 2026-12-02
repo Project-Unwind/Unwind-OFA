@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, Suspense } from 'react';
-import type { ReactNode } from 'react';
+import { useRef, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -10,9 +9,14 @@ import {
   AlertCircle,
   LoaderCircle,
 } from 'lucide-react';
+
 import './VerifyEmailPage.css';
 
-type VerificationStatus = 'loading' | 'success' | 'error';
+type VerificationStatus =
+  | 'ready'
+  | 'loading'
+  | 'success'
+  | 'error';
 
 interface VerificationResponse {
   success: boolean;
@@ -21,7 +25,7 @@ interface VerificationResponse {
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error
-    ? getErrorMessage(error)
+    ? error.message
     : 'Unable to verify your email address. Please try again.';
 }
 
@@ -29,57 +33,64 @@ function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token');
 
-  const [status, setStatus] =
-    useState<VerificationStatus>('loading');
+  const [status, setStatus] = useState<VerificationStatus>(
+    token ? 'ready' : 'error'
+  );
 
   const [message, setMessage] = useState(
-    'Verifying your email address...'
+    token
+      ? 'Your email verification link is ready. Select the button below to verify your email address.'
+      : 'The verification link is missing its token.'
   );
 
   const verificationStarted = useRef(false);
 
-  useEffect(() => {
-    async function verifyEmail(): Promise<void> {
-      if (!token) {
-        setStatus('error');
-        setMessage('The verification link is missing its token.');
-        return;
-      }
-
-      if (verificationStarted.current) {
-        return;
-      }
-
-      verificationStarted.current = true;
-
-      try {
-        const response = await fetch('/api/auth/verify-email', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ token }),
-        });
-
-        const result =
-          (await response.json()) as VerificationResponse;
-
-        if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || 'Email verification failed.'
-          );
-        }
-
-        setStatus('success');
-        setMessage(result.message ?? 'Your email has been verified successfully.');
-      } catch (error: unknown) {
-        setStatus('error');
-        setMessage(getErrorMessage(error));
-      }
+  async function handleVerification(): Promise<void> {
+    if (!token || verificationStarted.current) {
+      return;
     }
 
-    void verifyEmail();
-  }, [token]);
+    verificationStarted.current = true;
+    setStatus('loading');
+    setMessage('Verifying your email address...');
+
+    // Remove the token from the address bar before submitting it.
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname
+    );
+
+    try {
+      const response = await fetch('/api/auth/verify-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        body: JSON.stringify({ token }),
+      });
+
+      const result =
+        (await response.json()) as VerificationResponse;
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Email verification failed.'
+        );
+      }
+
+      setStatus('success');
+      setMessage(
+        result.message ??
+          'Your email has been verified successfully.'
+      );
+    } catch (error: unknown) {
+      setStatus('error');
+      setMessage(getErrorMessage(error));
+    }
+  }
 
   return (
     <main className="verify-email-page">
@@ -98,6 +109,7 @@ function VerifyEmailContent() {
           {status === 'loading' && <LoaderCircle size={42} />}
           {status === 'success' && <CheckCircle2 size={42} />}
           {status === 'error' && <AlertCircle size={42} />}
+          {status === 'ready' && <ShieldCheck size={42} />}
         </div>
 
         <div className="verify-email-heading">
@@ -106,6 +118,7 @@ function VerifyEmailContent() {
           </span>
 
           <h1>
+            {status === 'ready' && 'Verify your email'}
             {status === 'loading' && 'Verifying your email'}
             {status === 'success' && 'Email verified'}
             {status === 'error' && 'Verification unsuccessful'}
@@ -114,7 +127,33 @@ function VerifyEmailContent() {
           <p>{message}</p>
         </div>
 
-        {status !== 'loading' && (
+        {status === 'ready' && (
+          <button
+            type="button"
+            className="verify-email-button"
+            onClick={() => void handleVerification()}
+          >
+            Verify Email
+          </button>
+        )}
+
+        {status === 'loading' && (
+          <button
+            type="button"
+            className="verify-email-button"
+            disabled
+          >
+            Verifying...
+          </button>
+        )}
+
+        {status === 'success' && (
+          <Link href="/login" className="verify-email-button">
+            Continue to sign in
+          </Link>
+        )}
+
+        {status === 'error' && (
           <Link href="/login" className="verify-email-button">
             Continue to sign in
           </Link>
@@ -134,7 +173,7 @@ export default function VerifyEmailPage() {
       fallback={
         <main className="verify-email-page">
           <section className="verify-email-card">
-            Verifying your email address...
+            Loading email verification...
           </section>
         </main>
       }

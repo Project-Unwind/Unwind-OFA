@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, Suspense } from 'react';
+import { useRef, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -12,7 +12,11 @@ import {
 
 import './VerifyEmailChangePage.css';
 
-type VerificationStatus = 'loading' | 'success' | 'error';
+type VerificationStatus =
+  | 'ready'
+  | 'loading'
+  | 'success'
+  | 'error';
 
 interface VerificationResponse {
   success: boolean;
@@ -29,75 +33,67 @@ function VerifyEmailChangeContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token');
 
-  const [status, setStatus] =
-    useState<VerificationStatus>('loading');
+  const [status, setStatus] = useState<VerificationStatus>(
+    token ? 'ready' : 'error'
+  );
 
   const [message, setMessage] = useState(
-    'Verifying your new email address...'
+    token
+      ? 'Your email-change request is ready. Confirm below to update your account email address.'
+      : 'The email-change verification link is missing its token.'
   );
 
   const verificationStarted = useRef(false);
 
-  useEffect(() => {
-    async function verifyEmailChange(): Promise<void> {
-      if (!token) {
-        setStatus('error');
-        setMessage(
-          'The email-change verification link is missing its token.'
-        );
-        return;
-      }
-
-      if (verificationStarted.current) {
-        return;
-      }
-
-      verificationStarted.current = true;
-
-      // Remove the verification token from the address bar
-      // before making the API request.
-      window.history.replaceState(
-        window.history.state,
-        '',
-        window.location.pathname
-      );
-
-      try {
-        const response = await fetch(
-          '/api/auth/email-change/verify',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            cache: 'no-store',
-            referrerPolicy: 'no-referrer',
-            body: JSON.stringify({ token }),
-          }
-        );
-
-        const result =
-          (await response.json()) as VerificationResponse;
-
-        if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || 'Email-change verification failed.'
-          );
-        }
-
-        setStatus('success');
-        setMessage(
-          result.message ||
-          'Your email address has been changed successfully.'
-        );
-      } catch (error: unknown) {
-        setStatus('error');
-        setMessage(getErrorMessage(error));
-      }
+  async function handleVerification(): Promise<void> {
+    if (!token || verificationStarted.current) {
+      return;
     }
 
-    void verifyEmailChange();
-  }, [token]);
+    verificationStarted.current = true;
+    setStatus('loading');
+    setMessage('Updating your email address...');
+
+    // Remove the token from the address bar before submitting it.
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname
+    );
+
+    try {
+      const response = await fetch(
+        '/api/auth/email-change/verify',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          cache: 'no-store',
+          referrerPolicy: 'no-referrer',
+          body: JSON.stringify({ token }),
+        }
+      );
+
+      const result =
+        (await response.json()) as VerificationResponse;
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || 'Email-change verification failed.'
+        );
+      }
+
+      setStatus('success');
+      setMessage(
+        result.message ||
+          'Your email address has been changed successfully.'
+      );
+    } catch (error: unknown) {
+      setStatus('error');
+      setMessage(getErrorMessage(error));
+    }
+  }
 
   return (
     <main className="verify-email-change-page">
@@ -119,6 +115,7 @@ function VerifyEmailChangeContent() {
           {status === 'loading' && <LoaderCircle size={42} />}
           {status === 'success' && <CheckCircle2 size={42} />}
           {status === 'error' && <AlertCircle size={42} />}
+          {status === 'ready' && <ShieldCheck size={42} />}
         </div>
 
         <div className="verify-email-change-heading">
@@ -127,6 +124,7 @@ function VerifyEmailChangeContent() {
           </span>
 
           <h1>
+            {status === 'ready' && 'Confirm email change'}
             {status === 'loading' && 'Updating your email'}
             {status === 'success' && 'Email address updated'}
             {status === 'error' && 'Verification unsuccessful'}
@@ -135,7 +133,27 @@ function VerifyEmailChangeContent() {
           <p>{message}</p>
         </div>
 
-        {status !== 'loading' && (
+        {status === 'ready' && (
+          <button
+            type="button"
+            className="verify-email-change-button"
+            onClick={() => void handleVerification()}
+          >
+            Confirm Email Change
+          </button>
+        )}
+
+        {status === 'loading' && (
+          <button
+            type="button"
+            className="verify-email-change-button"
+            disabled
+          >
+            Updating...
+          </button>
+        )}
+
+        {(status === 'success' || status === 'error') && (
           <Link
             href="/login"
             className="verify-email-change-button"
@@ -158,7 +176,7 @@ export default function VerifyEmailChangePage() {
       fallback={
         <main className="verify-email-change-page">
           <section className="verify-email-change-card">
-            Verifying your new email address...
+            Loading email-change verification...
           </section>
         </main>
       }
