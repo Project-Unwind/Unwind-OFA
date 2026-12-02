@@ -645,11 +645,18 @@ Unwind OFA Security
 
 async function deletePendingUser(userId: string): Promise<void> {
   try {
-    await supabase
+    const { error } = await supabase
       .from('ofa_users')
       .delete()
       .eq('id', userId)
       .is('registration_completed_at', null);
+
+    if (error) {
+      console.error(
+        'Pending user cleanup failed:',
+        error.message
+      );
+    }
   } catch (error) {
     console.error(
       'Pending user cleanup failed:',
