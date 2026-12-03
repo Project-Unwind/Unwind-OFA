@@ -1,14 +1,17 @@
 import { argon2id } from 'hash-wasm';
 
 const CRYPTO_VERSION = 1 as const;
+const CRYPTO_VERSION_V2 = 2 as const;
+
 const AES_ALGORITHM = 'AES-256-GCM' as const;
+const V2_KDF_ALGORITHM = 'HKDF-SHA-256' as const;
+const V2_KDF_INFO = 'unwind-ofa:vault-key:v2';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 /**
- * Initial Argon2id profile.
- * These parameters are provisional until device benchmarking.
+ * Initial Argon2id profile for V1 compatibility.
  * memorySize is expressed in KiB.
  */
 const KDF_PROFILE = {
@@ -20,10 +23,31 @@ const KDF_PROFILE = {
   hashLength: 32,
 };
 
+/**
+ * Existing V1 envelope. Retained for compatibility.
+ */
 export interface VaultKeyEnvelope {
   version: typeof CRYPTO_VERSION;
   kdf: typeof KDF_PROFILE & {
     salt: string;
+  };
+  wrapping: {
+    algorithm: typeof AES_ALGORITHM;
+    nonce: string;
+    ciphertext: string;
+  };
+}
+
+/**
+ * V2 envelope. The PRF result is never stored in this object.
+ */
+export interface VaultKeyEnvelopeV2 {
+  version: typeof CRYPTO_VERSION_V2;
+  keyId: string;
+  kdf: {
+    algorithm: typeof V2_KDF_ALGORITHM;
+    salt: string;
+    info: typeof V2_KDF_INFO;
   };
   wrapping: {
     algorithm: typeof AES_ALGORITHM;
@@ -44,6 +68,11 @@ export interface CreatedVault {
   keyEnvelope: VaultKeyEnvelope;
 }
 
+export interface CreatedVaultV2 {
+  vaultKey: CryptoKey;
+  keyEnvelope: VaultKeyEnvelopeV2;
+}
+
 /**
  * Ensure the browser supports secure cryptographic operations.
  */
@@ -60,8 +89,7 @@ function ensureCryptoAvailable(): void {
 }
 
 /**
- * Create a guaranteed ArrayBuffer-backed copy for Web Crypto.
- * Compatible with TypeScript 7 typed-array definitions.
+ * Create an ArrayBuffer-backed copy for Web Crypto.
  */
 function toArrayBuffer(
   bytes: Uint8Array
@@ -101,7 +129,7 @@ function encodeBase64Url(bytes: Uint8Array): string {
 }
 
 /**
- * Decode Base64URL and validate its format.
+ * Decode Base64URL.
  */
 function decodeBase64Url(value: string): Uint8Array {
   if (
@@ -133,7 +161,7 @@ function decodeBase64Url(value: string): Uint8Array {
 }
 
 /**
- * Derive an AES-256-GCM wrapping key using Argon2id.
+ * V1: derive an AES-256-GCM wrapping key using Argon2id.
  */
 async function deriveWrappingKey(
   masterPassword: string,
@@ -183,6 +211,57 @@ async function deriveWrappingKey(
 }
 
 /**
+ * V2: derive an AES-256-GCM wrapping key from the
+ * passkey PRF output using HKDF-SHA-256.
+ *
+ * The caller's PRF buffer is not modified.
+ */
+async function derivePrfWrappingKey(
+  prfResult: Uint8Array,
+  salt: Uint8Array
+): Promise<CryptoKey> {
+  ensureCryptoAvailable();
+
+  if (!(prfResult instanceof Uint8Array) || prfResult.length !== 32) {
+    throw new Error('A valid 32-byte passkey PRF result is required.');
+  }
+
+  if (salt.length !== 32) {
+    throw new Error('Invalid Vault V2 salt.');
+  }
+
+  const prfCopy = new Uint8Array(prfResult);
+
+  try {
+    const keyMaterial = await globalThis.crypto.subtle.importKey(
+      'raw',
+      toArrayBuffer(prfCopy),
+      'HKDF',
+      false,
+      ['deriveKey']
+    );
+
+    return await globalThis.crypto.subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: toArrayBuffer(salt),
+        info: encoder.encode(V2_KDF_INFO),
+      },
+      keyMaterial,
+      {
+        name: 'AES-GCM',
+        length: 256,
+      },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  } finally {
+    prfCopy.fill(0);
+  }
+}
+
+/**
  * Import raw vault key bytes as a non-extractable AES key.
  */
 async function importVaultKey(
@@ -202,8 +281,8 @@ async function importVaultKey(
 }
 
 /**
- * Create a new vault and wrap its random encryption key
- * using a key derived from the user's master password.
+ * V1: create a vault using a master password.
+ * Retained for compatibility and testing.
  */
 export async function createVault(
   masterPassword: string
@@ -214,25 +293,21 @@ export async function createVault(
   const nonce = randomBytes(12);
   const rawVaultKey = randomBytes(32);
 
-  let wrappingKey: CryptoKey | null = null;
-
   try {
-    wrappingKey = await deriveWrappingKey(
+    const wrappingKey = await deriveWrappingKey(
       masterPassword,
       salt
     );
 
     const vaultKey = await importVaultKey(rawVaultKey);
 
-    const additionalData = encoder.encode(
-      'unwind-ofa:vault-key:v1'
-    );
-
     const encryptedKey = await globalThis.crypto.subtle.encrypt(
       {
         name: 'AES-GCM',
         iv: toArrayBuffer(nonce),
-        additionalData,
+        additionalData: encoder.encode(
+          'unwind-ofa:vault-key:v1'
+        ),
         tagLength: 128,
       },
       wrappingKey,
@@ -254,10 +329,7 @@ export async function createVault(
       },
     };
 
-    return {
-      vaultKey,
-      keyEnvelope,
-    };
+    return { vaultKey, keyEnvelope };
   } finally {
     rawVaultKey.fill(0);
     salt.fill(0);
@@ -266,7 +338,77 @@ export async function createVault(
 }
 
 /**
- * Validate the stored envelope before performing expensive KDF work.
+ * V2: create a vault using a passkey PRF result.
+ *
+ * A random VEK is generated and wrapped by an HKDF-derived
+ * key. The PRF result is not persisted or transmitted.
+ */
+export async function createVaultV2(
+  prfResult: Uint8Array
+): Promise<CreatedVaultV2> {
+  ensureCryptoAvailable();
+
+  if (!(prfResult instanceof Uint8Array) || prfResult.length !== 32) {
+    throw new Error('A valid 32-byte passkey PRF result is required.');
+  }
+
+  const salt = randomBytes(32);
+  const nonce = randomBytes(12);
+  const rawVaultKey = randomBytes(32);
+  const keyIdBytes = randomBytes(16);
+
+  try {
+    const wrappingKey = await derivePrfWrappingKey(
+      prfResult,
+      salt
+    );
+
+    const vaultKey = await importVaultKey(rawVaultKey);
+    const keyId = encodeBase64Url(keyIdBytes);
+
+    const additionalData = encoder.encode(
+      `unwind-ofa:vault-key:v2:${keyId}`
+    );
+
+    const encryptedKey = await globalThis.crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv: toArrayBuffer(nonce),
+        additionalData,
+        tagLength: 128,
+      },
+      wrappingKey,
+      toArrayBuffer(rawVaultKey)
+    );
+
+    const keyEnvelope: VaultKeyEnvelopeV2 = {
+      version: CRYPTO_VERSION_V2,
+      keyId,
+      kdf: {
+        algorithm: V2_KDF_ALGORITHM,
+        salt: encodeBase64Url(salt),
+        info: V2_KDF_INFO,
+      },
+      wrapping: {
+        algorithm: AES_ALGORITHM,
+        nonce: encodeBase64Url(nonce),
+        ciphertext: encodeBase64Url(
+          new Uint8Array(encryptedKey)
+        ),
+      },
+    };
+
+    return { vaultKey, keyEnvelope };
+  } finally {
+    rawVaultKey.fill(0);
+    salt.fill(0);
+    nonce.fill(0);
+    keyIdBytes.fill(0);
+  }
+}
+
+/**
+ * V1: validate the stored envelope before expensive KDF work.
  */
 function validateKeyEnvelope(
   envelope: VaultKeyEnvelope
@@ -287,7 +429,46 @@ function validateKeyEnvelope(
 }
 
 /**
- * Unlock an existing vault using its master password.
+ * V2: validate the stored envelope before attempting unlock.
+ */
+export function validateVaultEnvelopeV2(
+  envelope: VaultKeyEnvelopeV2
+): void {
+  if (
+    !envelope ||
+    envelope.version !== CRYPTO_VERSION_V2 ||
+    typeof envelope.keyId !== 'string' ||
+    !/^[A-Za-z0-9_-]{22}$/.test(envelope.keyId) ||
+    envelope.kdf?.algorithm !== V2_KDF_ALGORITHM ||
+    envelope.kdf?.info !== V2_KDF_INFO ||
+    envelope.wrapping?.algorithm !== AES_ALGORITHM
+  ) {
+    throw new Error('Unsupported or invalid Vault V2 format.');
+  }
+
+  const salt = decodeBase64Url(envelope.kdf.salt);
+  const nonce = decodeBase64Url(envelope.wrapping.nonce);
+  const ciphertext = decodeBase64Url(
+    envelope.wrapping.ciphertext
+  );
+
+  try {
+    if (
+      salt.length !== 32 ||
+      nonce.length !== 12 ||
+      ciphertext.length !== 48
+    ) {
+      throw new Error('Invalid Vault V2 key envelope.');
+    }
+  } finally {
+    salt.fill(0);
+    nonce.fill(0);
+    ciphertext.fill(0);
+  }
+}
+
+/**
+ * V1: unlock an existing vault using its master password.
  */
 export async function unlockVault(
   masterPassword: string,
@@ -310,11 +491,10 @@ export async function unlockVault(
     throw new Error('Invalid vault key envelope.');
   }
 
-  let wrappingKey: CryptoKey | null = null;
   let rawVaultKey: Uint8Array | null = null;
 
   try {
-    wrappingKey = await deriveWrappingKey(
+    const wrappingKey = await deriveWrappingKey(
       masterPassword,
       salt
     );
@@ -348,9 +528,65 @@ export async function unlockVault(
 }
 
 /**
+ * V2: unlock a vault using the same passkey PRF result
+ * and the persisted salt in its envelope.
+ */
+export async function unlockVaultV2(
+  prfResult: Uint8Array,
+  envelope: VaultKeyEnvelopeV2
+): Promise<CryptoKey> {
+  ensureCryptoAvailable();
+  validateVaultEnvelopeV2(envelope);
+
+  if (!(prfResult instanceof Uint8Array) || prfResult.length !== 32) {
+    throw new Error('A valid 32-byte passkey PRF result is required.');
+  }
+
+  const salt = decodeBase64Url(envelope.kdf.salt);
+  const nonce = decodeBase64Url(envelope.wrapping.nonce);
+  const ciphertext = decodeBase64Url(
+    envelope.wrapping.ciphertext
+  );
+
+  let rawVaultKey: Uint8Array | null = null;
+
+  try {
+    const wrappingKey = await derivePrfWrappingKey(
+      prfResult,
+      salt
+    );
+
+    const decrypted = await globalThis.crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: toArrayBuffer(nonce),
+        additionalData: encoder.encode(
+          `unwind-ofa:vault-key:v2:${envelope.keyId}`
+        ),
+        tagLength: 128,
+      },
+      wrappingKey,
+      toArrayBuffer(ciphertext)
+    );
+
+    rawVaultKey = new Uint8Array(decrypted);
+
+    return await importVaultKey(rawVaultKey);
+  } catch {
+    throw new Error(
+      'Unable to unlock Vault. The passkey or vault data may be incorrect.'
+    );
+  } finally {
+    salt.fill(0);
+    nonce.fill(0);
+    ciphertext.fill(0);
+    rawVaultKey?.fill(0);
+  }
+}
+
+/**
  * Encrypt a credential or other JSON-compatible vault record.
- * The context should identify the record, preventing ciphertext
- * from being silently moved between records.
+ * Record encryption remains V1 and is independent of key wrapping.
  */
 export async function encryptVaultRecord<T>(
   vaultKey: CryptoKey,
@@ -377,7 +613,7 @@ export async function encryptVaultRecord<T>(
         tagLength: 128,
       },
       vaultKey,
-      plaintext
+      toArrayBuffer(plaintext)
     );
 
     return {
@@ -436,7 +672,7 @@ export async function decryptVaultRecord<T>(
         tagLength: 128,
       },
       vaultKey,
-     toArrayBuffer(ciphertext)
+      toArrayBuffer(ciphertext)
     );
 
     plaintext = new Uint8Array(decrypted);
