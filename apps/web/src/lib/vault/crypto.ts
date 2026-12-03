@@ -113,6 +113,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
  */
 function randomBytes(length: number): Uint8Array {
   ensureCryptoAvailable();
+
   return globalThis.crypto.getRandomValues(
     new Uint8Array(length)
   );
@@ -179,6 +180,23 @@ function validateCredentialId(credentialId: string): void {
     !/^[A-Za-z0-9_-]+$/.test(credentialId)
   ) {
     throw new Error('Invalid passkey credential identifier.');
+  }
+}
+
+/**
+ * Validate the authenticated OFA account identifier.
+ *
+ * This must be the stable account ID obtained from the
+ * authenticated OFA session, never arbitrary user input.
+ */
+function validateVaultAccountId(accountId: string): void {
+  if (
+    typeof accountId !== 'string' ||
+    accountId.trim().length === 0 ||
+    accountId.length > 256 ||
+    /[\u0000-\u001F\u007F]/.test(accountId)
+  ) {
+    throw new Error('Invalid OFA account identifier.');
   }
 }
 
@@ -253,7 +271,10 @@ async function derivePrfWrappingKey(
     );
   }
 
-  if (salt.length !== 32) {
+  if (
+    !(salt instanceof Uint8Array) ||
+    salt.length !== 32
+  ) {
     throw new Error('Invalid Vault V2 salt.');
   }
 
@@ -369,7 +390,6 @@ export async function createVault(
 /**
  * Generate a fresh 32-byte salt for WebAuthn PRF evaluation.
  *
- * IMPORTANT:
  * Call this BEFORE navigator.credentials.get().
  * Use the resulting bytes as the PRF eval.first value.
  *
@@ -382,44 +402,67 @@ export function generateVaultPrfSalt(): Uint8Array {
 /**
  * Build the cryptographic context for one passkey wrap.
  *
- * Both HKDF and AES-GCM are bound to the Vault key ID
- * and the exact registered credential ID.
+ * HKDF and AES-GCM are bound to the OFA account,
+ * Vault key ID, and exact registered credential ID.
  */
 function getV2WrapContext(
+  accountId: string,
   keyId: string,
   credentialId: string
 ): string {
+  validateVaultAccountId(accountId);
   validateCredentialId(credentialId);
 
   if (!/^[A-Za-z0-9_-]{22}$/.test(keyId)) {
     throw new Error('Invalid Vault V2 key identifier.');
   }
 
-  return `${V2_KDF_INFO_PREFIX}:${keyId}:${credentialId}`;
+  return `${V2_KDF_INFO_PREFIX}:${accountId}:${keyId}:${credentialId}`;
 }
 
 /**
  * Create one passkey wrap around an existing raw VEK.
  */
 async function createPasskeyWrap(
+  accountId: string,
   rawVaultKey: Uint8Array,
   prfResult: Uint8Array,
   credentialId: string,
   keyId: string,
   salt: Uint8Array
 ): Promise<VaultPasskeyWrapV2> {
+  validateVaultAccountId(accountId);
   validateCredentialId(credentialId);
 
-  if (rawVaultKey.length !== 32) {
+  if (
+    !(rawVaultKey instanceof Uint8Array) ||
+    rawVaultKey.length !== 32
+  ) {
     throw new Error('Invalid vault encryption key.');
   }
 
-  if (salt.length !== 32) {
+  if (
+    !(prfResult instanceof Uint8Array) ||
+    prfResult.length !== 32
+  ) {
+    throw new Error(
+      'A valid 32-byte passkey PRF result is required.'
+    );
+  }
+
+  if (
+    !(salt instanceof Uint8Array) ||
+    salt.length !== 32
+  ) {
     throw new Error('Invalid Vault V2 salt.');
   }
 
   const nonce = randomBytes(12);
-  const info = getV2WrapContext(keyId, credentialId);
+  const info = getV2WrapContext(
+    accountId,
+    keyId,
+    credentialId
+  );
 
   try {
     const wrappingKey = await derivePrfWrappingKey(
@@ -462,17 +505,21 @@ async function createPasskeyWrap(
 /**
  * V2: create a Vault using a passkey PRF result.
  *
+ * accountId must come from the authenticated OFA session.
+ *
  * The salt must be generated with generateVaultPrfSalt()
  * BEFORE requesting the browser's WebAuthn PRF evaluation.
  *
  * The same salt must be supplied here.
  */
 export async function createVaultV2(
+  accountId: string,
   prfResult: Uint8Array,
   credentialId: string,
   prfSalt: Uint8Array
 ): Promise<CreatedVaultV2> {
   ensureCryptoAvailable();
+  validateVaultAccountId(accountId);
   validateCredentialId(credentialId);
 
   if (
@@ -488,7 +535,9 @@ export async function createVaultV2(
     !(prfSalt instanceof Uint8Array) ||
     prfSalt.length !== 32
   ) {
-    throw new Error('A valid 32-byte Vault PRF salt is required.');
+    throw new Error(
+      'A valid 32-byte Vault PRF salt is required.'
+    );
   }
 
   const rawVaultKey = randomBytes(32);
@@ -500,6 +549,7 @@ export async function createVaultV2(
     const vaultKey = await importVaultKey(rawVaultKey);
 
     const firstWrap = await createPasskeyWrap(
+      accountId,
       rawVaultKey,
       prfResult,
       credentialId,
@@ -542,9 +592,10 @@ function validateKeyEnvelope(
 }
 
 /**
- * Validate one V2 passkey wrap.
+ * Validate one V2 passkey wrap against the expected account and key.
  */
 function validatePasskeyWrapV2(
+  accountId: string,
   wrap: VaultPasskeyWrapV2,
   keyId: string
 ): void {
@@ -552,7 +603,9 @@ function validatePasskeyWrapV2(
     !wrap ||
     typeof wrap !== 'object' ||
     typeof wrap.credentialId !== 'string' ||
+    !wrap.kdf ||
     typeof wrap.kdf !== 'object' ||
+    !wrap.wrapping ||
     typeof wrap.wrapping !== 'object' ||
     wrap.kdf.algorithm !== V2_KDF_ALGORITHM ||
     wrap.wrapping.algorithm !== AES_ALGORITHM
@@ -563,12 +616,15 @@ function validatePasskeyWrapV2(
   validateCredentialId(wrap.credentialId);
 
   const expectedInfo = getV2WrapContext(
+    accountId,
     keyId,
     wrap.credentialId
   );
 
   if (wrap.kdf.info !== expectedInfo) {
-    throw new Error('Invalid Vault V2 key derivation context.');
+    throw new Error(
+      'Invalid Vault V2 key derivation context.'
+    );
   }
 
   const salt = decodeBase64Url(wrap.kdf.salt);
@@ -594,10 +650,16 @@ function validatePasskeyWrapV2(
 
 /**
  * V2: validate the stored multi-passkey envelope.
+ *
+ * The expected account ID is required. An envelope created
+ * for another OFA account will fail validation.
  */
 export function validateVaultEnvelopeV2(
+  accountId: string,
   envelope: VaultKeyEnvelopeV2
 ): void {
+  validateVaultAccountId(accountId);
+
   if (
     !envelope ||
     envelope.version !== CRYPTO_VERSION_V2 ||
@@ -607,16 +669,24 @@ export function validateVaultEnvelopeV2(
     envelope.wraps.length < 1 ||
     envelope.wraps.length > 50
   ) {
-    throw new Error('Unsupported or invalid Vault V2 format.');
+    throw new Error(
+      'Unsupported or invalid Vault V2 format.'
+    );
   }
 
   const credentialIds = new Set<string>();
 
   for (const wrap of envelope.wraps) {
-    validatePasskeyWrapV2(wrap, envelope.keyId);
+    validatePasskeyWrapV2(
+      accountId,
+      wrap,
+      envelope.keyId
+    );
 
     if (credentialIds.has(wrap.credentialId)) {
-      throw new Error('Duplicate passkey wrap in Vault V2 envelope.');
+      throw new Error(
+        'Duplicate passkey wrap in Vault V2 envelope.'
+      );
     }
 
     credentialIds.add(wrap.credentialId);
@@ -627,11 +697,12 @@ export function validateVaultEnvelopeV2(
  * Find the V2 wrap for the selected registered passkey.
  */
 function getPasskeyWrap(
+  accountId: string,
   envelope: VaultKeyEnvelopeV2,
   credentialId: string
 ): VaultPasskeyWrapV2 {
   validateCredentialId(credentialId);
-  validateVaultEnvelopeV2(envelope);
+  validateVaultEnvelopeV2(accountId, envelope);
 
   const wrap = envelope.wraps.find(
     (item) => item.credentialId === credentialId
@@ -653,10 +724,13 @@ function getPasskeyWrap(
  * Callers must clear them in a finally block.
  */
 async function unwrapVaultKeyBytesV2(
+  accountId: string,
   prfResult: Uint8Array,
   credentialId: string,
   envelope: VaultKeyEnvelopeV2
 ): Promise<Uint8Array> {
+  validateVaultAccountId(accountId);
+
   if (
     !(prfResult instanceof Uint8Array) ||
     prfResult.length !== 32
@@ -666,7 +740,11 @@ async function unwrapVaultKeyBytesV2(
     );
   }
 
-  const wrap = getPasskeyWrap(envelope, credentialId);
+  const wrap = getPasskeyWrap(
+    accountId,
+    envelope,
+    credentialId
+  );
 
   const salt = decodeBase64Url(wrap.kdf.salt);
   const nonce = decodeBase64Url(wrap.wrapping.nonce);
@@ -770,20 +848,25 @@ export async function unlockVault(
 /**
  * V2: unlock the Vault using the selected registered passkey.
  *
+ * accountId must come from the authenticated OFA session.
+ *
  * The caller must evaluate WebAuthn PRF using the salt stored
  * in the matching envelope wrap.
  */
 export async function unlockVaultV2(
+  accountId: string,
   prfResult: Uint8Array,
   credentialId: string,
   envelope: VaultKeyEnvelopeV2
 ): Promise<CryptoKey> {
   ensureCryptoAvailable();
+  validateVaultAccountId(accountId);
 
   let rawVaultKey: Uint8Array | null = null;
 
   try {
     rawVaultKey = await unwrapVaultKeyBytesV2(
+      accountId,
       prfResult,
       credentialId,
       envelope
@@ -792,7 +875,7 @@ export async function unlockVaultV2(
     return await importVaultKey(rawVaultKey);
   } catch {
     throw new Error(
-      'Unable to unlock Vault. The passkey or vault data may be incorrect.'
+      'Unable to unlock Vault. The account, passkey, or vault data may be incorrect.'
     );
   } finally {
     rawVaultKey?.fill(0);
@@ -807,10 +890,13 @@ export async function unlockVaultV2(
  *
  * No saved credential records need to be re-encrypted.
  *
+ * accountId must come from the authenticated OFA session.
+ *
  * The new passkey's PRF salt must be generated and evaluated
  * by WebAuthn before calling this function.
  */
 export async function addVaultPasskeyWrapV2(
+  accountId: string,
   existingPrfResult: Uint8Array,
   existingCredentialId: string,
   newPrfResult: Uint8Array,
@@ -819,10 +905,11 @@ export async function addVaultPasskeyWrapV2(
   envelope: VaultKeyEnvelopeV2
 ): Promise<VaultKeyEnvelopeV2> {
   ensureCryptoAvailable();
+  validateVaultAccountId(accountId);
 
   validateCredentialId(existingCredentialId);
   validateCredentialId(newCredentialId);
-  validateVaultEnvelopeV2(envelope);
+  validateVaultEnvelopeV2(accountId, envelope);
 
   if (existingCredentialId === newCredentialId) {
     throw new Error(
@@ -841,26 +928,41 @@ export async function addVaultPasskeyWrapV2(
   }
 
   if (envelope.wraps.length >= 50) {
-    throw new Error('The Vault has reached its passkey limit.');
+    throw new Error(
+      'The Vault has reached its passkey limit.'
+    );
   }
 
   if (
     !(newPrfSalt instanceof Uint8Array) ||
     newPrfSalt.length !== 32
   ) {
-    throw new Error('A valid 32-byte Vault PRF salt is required.');
+    throw new Error(
+      'A valid 32-byte Vault PRF salt is required.'
+    );
+  }
+
+  if (
+    !(newPrfResult instanceof Uint8Array) ||
+    newPrfResult.length !== 32
+  ) {
+    throw new Error(
+      'A valid 32-byte passkey PRF result is required.'
+    );
   }
 
   let rawVaultKey: Uint8Array | null = null;
 
   try {
     rawVaultKey = await unwrapVaultKeyBytesV2(
+      accountId,
       existingPrfResult,
       existingCredentialId,
       envelope
     );
 
     const newWrap = await createPasskeyWrap(
+      accountId,
       rawVaultKey,
       newPrfResult,
       newCredentialId,
@@ -876,7 +978,10 @@ export async function addVaultPasskeyWrapV2(
       ],
     };
 
-    validateVaultEnvelopeV2(updatedEnvelope);
+    validateVaultEnvelopeV2(
+      accountId,
+      updatedEnvelope
+    );
 
     return updatedEnvelope;
   } finally {
@@ -887,23 +992,27 @@ export async function addVaultPasskeyWrapV2(
 /**
  * Remove a passkey wrap from a V2 envelope.
  *
- * IMPORTANT:
- * The caller must first ensure another usable passkey
- * remains. This function refuses to remove the last wrap.
+ * accountId must come from the authenticated OFA session.
+ *
+ * This function refuses to remove the last wrap.
  */
 export function removeVaultPasskeyWrapV2(
+  accountId: string,
   credentialId: string,
   envelope: VaultKeyEnvelopeV2
 ): VaultKeyEnvelopeV2 {
+  validateVaultAccountId(accountId);
   validateCredentialId(credentialId);
-  validateVaultEnvelopeV2(envelope);
+  validateVaultEnvelopeV2(accountId, envelope);
 
   const remainingWraps = envelope.wraps.filter(
     (wrap) => wrap.credentialId !== credentialId
   );
 
   if (remainingWraps.length === envelope.wraps.length) {
-    throw new Error('The specified passkey wrap was not found.');
+    throw new Error(
+      'The specified passkey wrap was not found.'
+    );
   }
 
   if (remainingWraps.length === 0) {
@@ -912,10 +1021,14 @@ export function removeVaultPasskeyWrapV2(
     );
   }
 
-  return {
+  const updatedEnvelope: VaultKeyEnvelopeV2 = {
     ...envelope,
     wraps: remainingWraps,
   };
+
+  validateVaultEnvelopeV2(accountId, updatedEnvelope);
+
+  return updatedEnvelope;
 }
 
 /**

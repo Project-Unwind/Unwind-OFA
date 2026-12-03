@@ -16,6 +16,9 @@ import {
 const masterPassword = 'Test-Master-Password-2026!';
 const wrongPassword = 'Incorrect-Password-2026!';
 
+const testAccountId = 'test-ofa-account-001';
+const differentAccountId = 'different-ofa-account-001';
+
 const credential = {
   title: 'Test Account',
   username: 'test@example.com',
@@ -178,6 +181,7 @@ try {
   console.log('9. Creating V2 vault with first passkey...');
 
   const createdV2 = await createVaultV2(
+    testAccountId,
     prfResult1,
     credentialId1,
     salt1
@@ -197,6 +201,7 @@ try {
 
   assert.doesNotThrow(
     () => validateVaultEnvelopeV2(
+      testAccountId,
       createdV2.keyEnvelope
     )
   );
@@ -206,6 +211,7 @@ try {
   console.log('11. Unlocking V2 with first passkey...');
 
   const unlockedV2Key1 = await unlockVaultV2(
+    testAccountId,
     prfResult1,
     credentialId1,
     createdV2.keyEnvelope
@@ -221,6 +227,7 @@ try {
 
   await assert.rejects(
     () => unlockVaultV2(
+      testAccountId,
       wrongPrfResult,
       credentialId1,
       createdV2.keyEnvelope
@@ -233,6 +240,7 @@ try {
 
   await assert.rejects(
     () => unlockVaultV2(
+      testAccountId,
       prfResult1,
       'unknown-passkey-credential',
       createdV2.keyEnvelope
@@ -269,6 +277,7 @@ try {
   console.log('16. Adding a second passkey to the V2 vault...');
 
   const updatedEnvelope = await addVaultPasskeyWrapV2(
+    testAccountId,
     prfResult1,
     credentialId1,
     prfResult2,
@@ -297,7 +306,10 @@ try {
   console.log('17. Validating the multi-passkey envelope...');
 
   assert.doesNotThrow(
-    () => validateVaultEnvelopeV2(updatedEnvelope)
+    () => validateVaultEnvelopeV2(
+      testAccountId,
+      updatedEnvelope
+    )
   );
 
   console.log('   PASS: Multi-passkey envelope validated');
@@ -305,6 +317,7 @@ try {
   console.log('18. Unlocking with the original passkey...');
 
   const unlockedAfterAddition1 = await unlockVaultV2(
+    testAccountId,
     prfResult1,
     credentialId1,
     updatedEnvelope
@@ -317,6 +330,7 @@ try {
   console.log('19. Unlocking with the second passkey...');
 
   const unlockedAfterAddition2 = await unlockVaultV2(
+    testAccountId,
     prfResult2,
     credentialId2,
     updatedEnvelope
@@ -345,6 +359,7 @@ try {
 
   await assert.rejects(
     () => addVaultPasskeyWrapV2(
+      testAccountId,
       prfResult1,
       credentialId1,
       prfResult2,
@@ -360,6 +375,7 @@ try {
 
   await assert.rejects(
     () => addVaultPasskeyWrapV2(
+      testAccountId,
       wrongPrfResult,
       credentialId1,
       prfResult2,
@@ -394,6 +410,7 @@ try {
 
   await assert.rejects(
     () => unlockVaultV2(
+      testAccountId,
       prfResult2,
       credentialId2,
       tamperedEnvelope
@@ -413,6 +430,7 @@ try {
 
   await assert.rejects(
     () => unlockVaultV2(
+      testAccountId,
       prfResult1,
       credentialId1,
       changedKeyIdEnvelope
@@ -433,6 +451,7 @@ try {
 
   assert.throws(
     () => validateVaultEnvelopeV2(
+      testAccountId,
       duplicateWrapEnvelope
     )
   );
@@ -460,12 +479,14 @@ try {
 
   assert.throws(
     () => validateVaultEnvelopeV2(
+      testAccountId,
       invalidV2Envelope
     )
   );
 
   await assert.rejects(
     () => unlockVaultV2(
+      testAccountId,
       prfResult1,
       credentialId1,
       invalidV2Envelope
@@ -478,6 +499,7 @@ try {
 
   await assert.rejects(
     () => createVaultV2(
+      testAccountId,
       new Uint8Array(16),
       credentialId1,
       salt1
@@ -490,6 +512,7 @@ try {
 
   await assert.rejects(
     () => createVaultV2(
+      testAccountId,
       prfResult1,
       credentialId1,
       new Uint8Array(16)
@@ -501,6 +524,7 @@ try {
   console.log('29. Removing one passkey while preserving the other...');
 
   const envelopeWithoutFirst = removeVaultPasskeyWrapV2(
+    testAccountId,
     credentialId1,
     updatedEnvelope
   );
@@ -512,6 +536,7 @@ try {
   );
 
   const unlockedWithRemainingPasskey = await unlockVaultV2(
+    testAccountId,
     prfResult2,
     credentialId2,
     envelopeWithoutFirst
@@ -525,6 +550,7 @@ try {
 
   assert.throws(
     () => removeVaultPasskeyWrapV2(
+      testAccountId,
       credentialId2,
       envelopeWithoutFirst
     )
@@ -536,6 +562,7 @@ try {
 
   assert.throws(
     () => removeVaultPasskeyWrapV2(
+      testAccountId,
       'unknown-passkey-credential',
       updatedEnvelope
     )
@@ -555,7 +582,66 @@ try {
 
   console.log('   PASS: Existing records remain accessible');
 
-  console.log('\nAll 32 Vault crypto tests passed.');
+  // --------------------------------------------------
+  // V2 account-binding security tests
+  // --------------------------------------------------
+
+  console.log('\n--- Vault V2 account-binding security tests ---');
+
+  console.log('33. Rejecting envelope validation for another account...');
+
+  assert.throws(
+    () => validateVaultEnvelopeV2(
+      differentAccountId,
+      createdV2.keyEnvelope
+    )
+  );
+
+  console.log('   PASS: Another account cannot validate this envelope');
+
+  console.log('34. Rejecting unlock from another OFA account...');
+
+  await assert.rejects(
+    () => unlockVaultV2(
+      differentAccountId,
+      prfResult1,
+      credentialId1,
+      createdV2.keyEnvelope
+    )
+  );
+
+  console.log('   PASS: Another account cannot unlock this Vault');
+
+  console.log('35. Rejecting passkey addition from another account...');
+
+  await assert.rejects(
+    () => addVaultPasskeyWrapV2(
+      differentAccountId,
+      prfResult1,
+      credentialId1,
+      prfResult2,
+      'test-passkey-credential-003',
+      randomSalt(),
+      createdV2.keyEnvelope
+    )
+  );
+
+  console.log('   PASS: Another account cannot add a passkey');
+
+  console.log('36. Rejecting an empty account identifier...');
+
+  await assert.rejects(
+    () => createVaultV2(
+      ' ',
+      prfResult1,
+      credentialId1,
+      salt1
+    )
+  );
+
+  console.log('   PASS: Empty account identifier rejected');
+
+  console.log('\nAll 36 Vault crypto tests passed.');
 } finally {
   // Best-effort cleanup of test PRF and salt material.
   for (const secret of testSecrets) {

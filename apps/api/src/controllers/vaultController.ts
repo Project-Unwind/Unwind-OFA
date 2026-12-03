@@ -7,9 +7,13 @@ import { supabase } from '../config/supabase';
  * The Vault API accepts only the cryptographic profile
  * currently implemented by the browser crypto module.
  */
+
 const base64UrlPattern = /^[A-Za-z0-9_-]+$/;
 
-const keyEnvelopeSchema = z.object({
+/**
+ * V1 envelope: retained for backward compatibility.
+ */
+const keyEnvelopeV1Schema = z.object({
   version: z.literal(1),
 
   kdf: z.object({
@@ -34,6 +38,74 @@ const keyEnvelopeSchema = z.object({
       .length(64),
   }).strict(),
 }).strict();
+
+/**
+ * V2: one independent key wrap per registered passkey.
+ */
+const vaultPasskeyWrapV2Schema = z.object({
+  credentialId: z.string()
+    .min(1)
+    .max(1024)
+    .regex(base64UrlPattern),
+
+  kdf: z.object({
+    algorithm: z.literal('HKDF-SHA-256'),
+    salt: z.string()
+      .regex(base64UrlPattern)
+      .length(43),
+    info: z.string()
+  .min(1)
+  .max(1400),
+  }).strict(),
+
+  wrapping: z.object({
+    algorithm: z.literal('AES-256-GCM'),
+    nonce: z.string()
+      .regex(base64UrlPattern)
+      .length(16),
+    ciphertext: z.string()
+      .regex(base64UrlPattern)
+      .length(64),
+  }).strict(),
+}).strict();
+
+/**
+ * V2 envelope with strict context and duplicate validation.
+ */
+
+const keyEnvelopeV2Schema = z.object({
+  version: z.literal(2),
+
+  keyId: z.string()
+    .regex(base64UrlPattern)
+    .length(22),
+
+  wraps: z.array(vaultPasskeyWrapV2Schema)
+    .min(1)
+    .max(50),
+}).strict().superRefine((envelope, ctx) => {
+  const credentialIds = new Set<string>();
+
+  for (const [index, wrap] of envelope.wraps.entries()) {
+    if (credentialIds.has(wrap.credentialId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['wraps', index, 'credentialId'],
+        message: 'Duplicate passkey credential ID.',
+      });
+    }
+
+    credentialIds.add(wrap.credentialId);
+  }
+});
+
+/**
+ * Accept either the legacy V1 envelope or the new V2 envelope.
+ */
+const keyEnvelopeSchema = z.discriminatedUnion('version', [
+  keyEnvelopeV1Schema,
+  keyEnvelopeV2Schema,
+]);
 
 const createVaultSchema = z.object({
   keyEnvelope: keyEnvelopeSchema,
@@ -74,9 +146,26 @@ function getAuthenticatedUserId(
   return userId;
 }
 
+function hasValidAccountContext(
+  envelope: z.infer<typeof keyEnvelopeSchema>,
+  userId: string
+): boolean {
+  if (envelope.version === 1) {
+    return true;
+  }
+
+  return envelope.wraps.every((wrap) => {
+    const expectedInfo =
+      `unwind-ofa:vault-key:v2:${userId}:${envelope.keyId}:${wrap.credentialId}`;
+
+    return wrap.kdf.info === expectedInfo;
+  });
+}
+
 function getValidatedEnvelope(
   req: Request,
-  res: Response
+  res: Response,
+  userId: string
 ): z.infer<typeof keyEnvelopeSchema> | null {
   const result = createVaultSchema.safeParse(req.body);
 
@@ -89,7 +178,18 @@ function getValidatedEnvelope(
     return null;
   }
 
-  return result.data.keyEnvelope;
+      const keyEnvelope = result.data.keyEnvelope;
+
+  if (!hasValidAccountContext(keyEnvelope, userId)) {
+    res.status(400).json({
+      success: false,
+      message: 'Invalid vault account encryption context.',
+    });
+
+    return null;
+  }
+
+  return keyEnvelope;
 }
 
 /**
@@ -103,7 +203,11 @@ export async function createVault(
 
   if (!userId) return;
 
-  const keyEnvelope = getValidatedEnvelope(req, res);
+  const keyEnvelope = getValidatedEnvelope(
+  req,
+  res,
+  userId
+);
 
   if (!keyEnvelope) return;
 
@@ -199,10 +303,29 @@ export async function getVault(
       return;
     }
 
+    const storedEnvelope = keyEnvelopeSchema.safeParse({
+      version: data.key_envelope?.version,
+      ...data.key_envelope,
+    });
+
+    if (
+      !storedEnvelope.success ||
+      !hasValidAccountContext(storedEnvelope.data, userId)
+    ) {
+      console.error('Stored vault envelope validation failed.');
+
+      res.status(503).json({
+        success: false,
+        message: 'Unable to validate your vault encryption data.',
+      });
+
+      return;
+    }
+
     res.status(200).json({
       success: true,
       vault: {
-        keyEnvelope: data.key_envelope,
+        keyEnvelope: storedEnvelope.data,
         createdAt: data.created_at,
         updatedAt: data.updated_at,
       },
