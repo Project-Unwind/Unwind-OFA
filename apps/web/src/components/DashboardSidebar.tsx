@@ -46,12 +46,12 @@ const ecosystemNavigation = [
     available: true,
   },
   {
-    label: 'Unwind Vault',
-    href: '/dashboard/vault',
-    icon: LockKeyhole,
-    status: 'Coming soon',
-    available: false,
-  },
+  label: 'Unwind Vault',
+  href: '/dashboard/vault',
+  icon: LockKeyhole,
+  status: 'Active',
+  available: true,
+},
   {
     label: 'Unwind Connect',
     href: '/dashboard/apps',

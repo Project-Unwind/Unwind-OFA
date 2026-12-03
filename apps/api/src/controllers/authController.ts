@@ -731,6 +731,10 @@ const email = parsed.data.email;
         userVerification: 'required',
     },
 
+    extensions: {
+      prf: {},
+    },
+
       timeout: 60000,
     });
 

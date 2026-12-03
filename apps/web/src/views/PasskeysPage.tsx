@@ -137,9 +137,21 @@ function PasskeysPage() {
         );
       }
 
-      const registrationResponse = await startRegistration({
+    const registrationResponse = await startRegistration({
         optionsJSON: optionsData.options,
       });
+
+      // Keep PRF extension results inside the browser.
+      // They must never be transmitted to the API.
+      const {
+        prf: _prfResults,
+        ...safeExtensionResults
+      } = registrationResponse.clientExtensionResults || {};
+
+      const safeRegistrationResponse = {
+        ...registrationResponse,
+        clientExtensionResults: safeExtensionResults,
+      };
 
       const verifyResponse = await fetch(
         '/api/auth/passkeys/add/verify',
@@ -149,9 +161,9 @@ function PasskeysPage() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
+            body: JSON.stringify({
             challengeId: optionsData.challengeId,
-            response: registrationResponse,
+            response: safeRegistrationResponse,
           }),
         },
       );

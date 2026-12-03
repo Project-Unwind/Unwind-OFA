@@ -1,19 +1,5 @@
-import { LockKeyhole } from 'lucide-react';
-import DashboardComingSoonPage from '../../../src/views/DashboardComingSoonPage';
+import VaultPage from '../../../src/views/VaultPage';
 
 export default function Page() {
-  return (
-    <DashboardComingSoonPage
-      eyebrow="UNWIND ECOSYSTEM / VAULT"
-      title="Unwind Vault."
-      description="Your secure space for managing passwords and digital credentials."
-      icon={LockKeyhole}
-      features={[
-        'Zero-knowledge encrypted password storage',
-        'Secure credential management',
-        'Cross-device vault access',
-        'Password security insights',
-      ]}
-    />
-  );
+  return <VaultPage />;
 }
