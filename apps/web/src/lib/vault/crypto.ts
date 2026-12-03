@@ -5,14 +5,14 @@ const CRYPTO_VERSION_V2 = 2 as const;
 
 const AES_ALGORITHM = 'AES-256-GCM' as const;
 const V2_KDF_ALGORITHM = 'HKDF-SHA-256' as const;
-const V2_KDF_INFO = 'unwind-ofa:vault-key:v2';
+const V2_KDF_INFO_PREFIX = 'unwind-ofa:vault-key:v2';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 /**
  * Initial Argon2id profile for V1 compatibility.
- * memorySize is expressed in KiB.
+ * Memory size is expressed in KiB.
  */
 const KDF_PROFILE = {
   algorithm: 'argon2id' as const,
@@ -39,21 +39,32 @@ export interface VaultKeyEnvelope {
 }
 
 /**
- * V2 envelope. The PRF result is never stored in this object.
+ * One independent VEK wrap for one registered passkey.
  */
-export interface VaultKeyEnvelopeV2 {
-  version: typeof CRYPTO_VERSION_V2;
-  keyId: string;
+export interface VaultPasskeyWrapV2 {
+  credentialId: string;
   kdf: {
     algorithm: typeof V2_KDF_ALGORITHM;
     salt: string;
-    info: typeof V2_KDF_INFO;
+    info: string;
   };
   wrapping: {
     algorithm: typeof AES_ALGORITHM;
     nonce: string;
     ciphertext: string;
   };
+}
+
+/**
+ * V2 envelope supporting multiple registered passkeys.
+ *
+ * Every wrap encrypts the same random VEK using a
+ * different passkey PRF result and independent salt.
+ */
+export interface VaultKeyEnvelopeV2 {
+  version: typeof CRYPTO_VERSION_V2;
+  keyId: string;
+  wraps: VaultPasskeyWrapV2[];
 }
 
 export interface EncryptedVaultRecord {
@@ -91,13 +102,9 @@ function ensureCryptoAvailable(): void {
 /**
  * Create an ArrayBuffer-backed copy for Web Crypto.
  */
-function toArrayBuffer(
-  bytes: Uint8Array
-): ArrayBuffer {
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const buffer = new ArrayBuffer(bytes.byteLength);
-
   new Uint8Array(buffer).set(bytes);
-
   return buffer;
 }
 
@@ -106,7 +113,6 @@ function toArrayBuffer(
  */
 function randomBytes(length: number): Uint8Array {
   ensureCryptoAvailable();
-
   return globalThis.crypto.getRandomValues(
     new Uint8Array(length)
   );
@@ -161,6 +167,22 @@ function decodeBase64Url(value: string): Uint8Array {
 }
 
 /**
+ * Validate a WebAuthn credential ID.
+ *
+ * SimpleWebAuthn returns credential IDs as Base64URL strings.
+ */
+function validateCredentialId(credentialId: string): void {
+  if (
+    typeof credentialId !== 'string' ||
+    credentialId.length < 1 ||
+    credentialId.length > 1024 ||
+    !/^[A-Za-z0-9_-]+$/.test(credentialId)
+  ) {
+    throw new Error('Invalid passkey credential identifier.');
+  }
+}
+
+/**
  * V1: derive an AES-256-GCM wrapping key using Argon2id.
  */
 async function deriveWrappingKey(
@@ -211,19 +233,24 @@ async function deriveWrappingKey(
 }
 
 /**
- * V2: derive an AES-256-GCM wrapping key from the
- * passkey PRF output using HKDF-SHA-256.
+ * V2: derive an AES-256-GCM wrapping key from a passkey PRF result.
  *
  * The caller's PRF buffer is not modified.
  */
 async function derivePrfWrappingKey(
   prfResult: Uint8Array,
-  salt: Uint8Array
+  salt: Uint8Array,
+  info: string
 ): Promise<CryptoKey> {
   ensureCryptoAvailable();
 
-  if (!(prfResult instanceof Uint8Array) || prfResult.length !== 32) {
-    throw new Error('A valid 32-byte passkey PRF result is required.');
+  if (
+    !(prfResult instanceof Uint8Array) ||
+    prfResult.length !== 32
+  ) {
+    throw new Error(
+      'A valid 32-byte passkey PRF result is required.'
+    );
   }
 
   if (salt.length !== 32) {
@@ -231,6 +258,7 @@ async function derivePrfWrappingKey(
   }
 
   const prfCopy = new Uint8Array(prfResult);
+  const infoBytes = encoder.encode(info);
 
   try {
     const keyMaterial = await globalThis.crypto.subtle.importKey(
@@ -246,7 +274,7 @@ async function derivePrfWrappingKey(
         name: 'HKDF',
         hash: 'SHA-256',
         salt: toArrayBuffer(salt),
-        info: encoder.encode(V2_KDF_INFO),
+        info: infoBytes,
       },
       keyMaterial,
       {
@@ -258,11 +286,12 @@ async function derivePrfWrappingKey(
     );
   } finally {
     prfCopy.fill(0);
+    infoBytes.fill(0);
   }
 }
 
 /**
- * Import raw vault key bytes as a non-extractable AES key.
+ * Import raw Vault key bytes as a non-extractable AES key.
  */
 async function importVaultKey(
   rawKey: Uint8Array
@@ -338,56 +367,84 @@ export async function createVault(
 }
 
 /**
- * V2: create a vault using a passkey PRF result.
+ * Generate a fresh 32-byte salt for WebAuthn PRF evaluation.
  *
- * A random VEK is generated and wrapped by an HKDF-derived
- * key. The PRF result is not persisted or transmitted.
+ * IMPORTANT:
+ * Call this BEFORE navigator.credentials.get().
+ * Use the resulting bytes as the PRF eval.first value.
+ *
+ * Do not generate a different salt when creating the envelope.
  */
-export async function createVaultV2(
-  prfResult: Uint8Array
-): Promise<CreatedVaultV2> {
-  ensureCryptoAvailable();
+export function generateVaultPrfSalt(): Uint8Array {
+  return randomBytes(32);
+}
 
-  if (!(prfResult instanceof Uint8Array) || prfResult.length !== 32) {
-    throw new Error('A valid 32-byte passkey PRF result is required.');
+/**
+ * Build the cryptographic context for one passkey wrap.
+ *
+ * Both HKDF and AES-GCM are bound to the Vault key ID
+ * and the exact registered credential ID.
+ */
+function getV2WrapContext(
+  keyId: string,
+  credentialId: string
+): string {
+  validateCredentialId(credentialId);
+
+  if (!/^[A-Za-z0-9_-]{22}$/.test(keyId)) {
+    throw new Error('Invalid Vault V2 key identifier.');
   }
 
-  const salt = randomBytes(32);
+  return `${V2_KDF_INFO_PREFIX}:${keyId}:${credentialId}`;
+}
+
+/**
+ * Create one passkey wrap around an existing raw VEK.
+ */
+async function createPasskeyWrap(
+  rawVaultKey: Uint8Array,
+  prfResult: Uint8Array,
+  credentialId: string,
+  keyId: string,
+  salt: Uint8Array
+): Promise<VaultPasskeyWrapV2> {
+  validateCredentialId(credentialId);
+
+  if (rawVaultKey.length !== 32) {
+    throw new Error('Invalid vault encryption key.');
+  }
+
+  if (salt.length !== 32) {
+    throw new Error('Invalid Vault V2 salt.');
+  }
+
   const nonce = randomBytes(12);
-  const rawVaultKey = randomBytes(32);
-  const keyIdBytes = randomBytes(16);
+  const info = getV2WrapContext(keyId, credentialId);
 
   try {
     const wrappingKey = await derivePrfWrappingKey(
       prfResult,
-      salt
-    );
-
-    const vaultKey = await importVaultKey(rawVaultKey);
-    const keyId = encodeBase64Url(keyIdBytes);
-
-    const additionalData = encoder.encode(
-      `unwind-ofa:vault-key:v2:${keyId}`
+      salt,
+      info
     );
 
     const encryptedKey = await globalThis.crypto.subtle.encrypt(
       {
         name: 'AES-GCM',
         iv: toArrayBuffer(nonce),
-        additionalData,
+        additionalData: encoder.encode(info),
         tagLength: 128,
       },
       wrappingKey,
       toArrayBuffer(rawVaultKey)
     );
 
-    const keyEnvelope: VaultKeyEnvelopeV2 = {
-      version: CRYPTO_VERSION_V2,
-      keyId,
+    return {
+      credentialId,
       kdf: {
         algorithm: V2_KDF_ALGORITHM,
         salt: encodeBase64Url(salt),
-        info: V2_KDF_INFO,
+        info,
       },
       wrapping: {
         algorithm: AES_ALGORITHM,
@@ -397,12 +454,68 @@ export async function createVaultV2(
         ),
       },
     };
+  } finally {
+    nonce.fill(0);
+  }
+}
+
+/**
+ * V2: create a Vault using a passkey PRF result.
+ *
+ * The salt must be generated with generateVaultPrfSalt()
+ * BEFORE requesting the browser's WebAuthn PRF evaluation.
+ *
+ * The same salt must be supplied here.
+ */
+export async function createVaultV2(
+  prfResult: Uint8Array,
+  credentialId: string,
+  prfSalt: Uint8Array
+): Promise<CreatedVaultV2> {
+  ensureCryptoAvailable();
+  validateCredentialId(credentialId);
+
+  if (
+    !(prfResult instanceof Uint8Array) ||
+    prfResult.length !== 32
+  ) {
+    throw new Error(
+      'A valid 32-byte passkey PRF result is required.'
+    );
+  }
+
+  if (
+    !(prfSalt instanceof Uint8Array) ||
+    prfSalt.length !== 32
+  ) {
+    throw new Error('A valid 32-byte Vault PRF salt is required.');
+  }
+
+  const rawVaultKey = randomBytes(32);
+  const keyIdBytes = randomBytes(16);
+
+  try {
+    const keyId = encodeBase64Url(keyIdBytes);
+
+    const vaultKey = await importVaultKey(rawVaultKey);
+
+    const firstWrap = await createPasskeyWrap(
+      rawVaultKey,
+      prfResult,
+      credentialId,
+      keyId,
+      prfSalt
+    );
+
+    const keyEnvelope: VaultKeyEnvelopeV2 = {
+      version: CRYPTO_VERSION_V2,
+      keyId,
+      wraps: [firstWrap],
+    };
 
     return { vaultKey, keyEnvelope };
   } finally {
     rawVaultKey.fill(0);
-    salt.fill(0);
-    nonce.fill(0);
     keyIdBytes.fill(0);
   }
 }
@@ -429,7 +542,58 @@ function validateKeyEnvelope(
 }
 
 /**
- * V2: validate the stored envelope before attempting unlock.
+ * Validate one V2 passkey wrap.
+ */
+function validatePasskeyWrapV2(
+  wrap: VaultPasskeyWrapV2,
+  keyId: string
+): void {
+  if (
+    !wrap ||
+    typeof wrap !== 'object' ||
+    typeof wrap.credentialId !== 'string' ||
+    typeof wrap.kdf !== 'object' ||
+    typeof wrap.wrapping !== 'object' ||
+    wrap.kdf.algorithm !== V2_KDF_ALGORITHM ||
+    wrap.wrapping.algorithm !== AES_ALGORITHM
+  ) {
+    throw new Error('Invalid Vault V2 passkey wrap.');
+  }
+
+  validateCredentialId(wrap.credentialId);
+
+  const expectedInfo = getV2WrapContext(
+    keyId,
+    wrap.credentialId
+  );
+
+  if (wrap.kdf.info !== expectedInfo) {
+    throw new Error('Invalid Vault V2 key derivation context.');
+  }
+
+  const salt = decodeBase64Url(wrap.kdf.salt);
+  const nonce = decodeBase64Url(wrap.wrapping.nonce);
+  const ciphertext = decodeBase64Url(
+    wrap.wrapping.ciphertext
+  );
+
+  try {
+    if (
+      salt.length !== 32 ||
+      nonce.length !== 12 ||
+      ciphertext.length !== 48
+    ) {
+      throw new Error('Invalid Vault V2 key wrap data.');
+    }
+  } finally {
+    salt.fill(0);
+    nonce.fill(0);
+    ciphertext.fill(0);
+  }
+}
+
+/**
+ * V2: validate the stored multi-passkey envelope.
  */
 export function validateVaultEnvelopeV2(
   envelope: VaultKeyEnvelopeV2
@@ -439,27 +603,103 @@ export function validateVaultEnvelopeV2(
     envelope.version !== CRYPTO_VERSION_V2 ||
     typeof envelope.keyId !== 'string' ||
     !/^[A-Za-z0-9_-]{22}$/.test(envelope.keyId) ||
-    envelope.kdf?.algorithm !== V2_KDF_ALGORITHM ||
-    envelope.kdf?.info !== V2_KDF_INFO ||
-    envelope.wrapping?.algorithm !== AES_ALGORITHM
+    !Array.isArray(envelope.wraps) ||
+    envelope.wraps.length < 1 ||
+    envelope.wraps.length > 50
   ) {
     throw new Error('Unsupported or invalid Vault V2 format.');
   }
 
-  const salt = decodeBase64Url(envelope.kdf.salt);
-  const nonce = decodeBase64Url(envelope.wrapping.nonce);
+  const credentialIds = new Set<string>();
+
+  for (const wrap of envelope.wraps) {
+    validatePasskeyWrapV2(wrap, envelope.keyId);
+
+    if (credentialIds.has(wrap.credentialId)) {
+      throw new Error('Duplicate passkey wrap in Vault V2 envelope.');
+    }
+
+    credentialIds.add(wrap.credentialId);
+  }
+}
+
+/**
+ * Find the V2 wrap for the selected registered passkey.
+ */
+function getPasskeyWrap(
+  envelope: VaultKeyEnvelopeV2,
+  credentialId: string
+): VaultPasskeyWrapV2 {
+  validateCredentialId(credentialId);
+  validateVaultEnvelopeV2(envelope);
+
+  const wrap = envelope.wraps.find(
+    (item) => item.credentialId === credentialId
+  );
+
+  if (!wrap) {
+    throw new Error(
+      'This passkey is not authorized to unlock this Vault.'
+    );
+  }
+
+  return wrap;
+}
+
+/**
+ * Decrypt the VEK bytes using one passkey wrap.
+ *
+ * This helper returns temporary raw key bytes.
+ * Callers must clear them in a finally block.
+ */
+async function unwrapVaultKeyBytesV2(
+  prfResult: Uint8Array,
+  credentialId: string,
+  envelope: VaultKeyEnvelopeV2
+): Promise<Uint8Array> {
+  if (
+    !(prfResult instanceof Uint8Array) ||
+    prfResult.length !== 32
+  ) {
+    throw new Error(
+      'A valid 32-byte passkey PRF result is required.'
+    );
+  }
+
+  const wrap = getPasskeyWrap(envelope, credentialId);
+
+  const salt = decodeBase64Url(wrap.kdf.salt);
+  const nonce = decodeBase64Url(wrap.wrapping.nonce);
   const ciphertext = decodeBase64Url(
-    envelope.wrapping.ciphertext
+    wrap.wrapping.ciphertext
   );
 
   try {
-    if (
-      salt.length !== 32 ||
-      nonce.length !== 12 ||
-      ciphertext.length !== 48
-    ) {
-      throw new Error('Invalid Vault V2 key envelope.');
+    const wrappingKey = await derivePrfWrappingKey(
+      prfResult,
+      salt,
+      wrap.kdf.info
+    );
+
+    const decrypted = await globalThis.crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: toArrayBuffer(nonce),
+        additionalData: encoder.encode(wrap.kdf.info),
+        tagLength: 128,
+      },
+      wrappingKey,
+      toArrayBuffer(ciphertext)
+    );
+
+    const rawVaultKey = new Uint8Array(decrypted);
+
+    if (rawVaultKey.length !== 32) {
+      rawVaultKey.fill(0);
+      throw new Error('Invalid decrypted Vault key.');
     }
+
+    return rawVaultKey;
   } finally {
     salt.fill(0);
     nonce.fill(0);
@@ -528,48 +768,26 @@ export async function unlockVault(
 }
 
 /**
- * V2: unlock a vault using the same passkey PRF result
- * and the persisted salt in its envelope.
+ * V2: unlock the Vault using the selected registered passkey.
+ *
+ * The caller must evaluate WebAuthn PRF using the salt stored
+ * in the matching envelope wrap.
  */
 export async function unlockVaultV2(
   prfResult: Uint8Array,
+  credentialId: string,
   envelope: VaultKeyEnvelopeV2
 ): Promise<CryptoKey> {
   ensureCryptoAvailable();
-  validateVaultEnvelopeV2(envelope);
-
-  if (!(prfResult instanceof Uint8Array) || prfResult.length !== 32) {
-    throw new Error('A valid 32-byte passkey PRF result is required.');
-  }
-
-  const salt = decodeBase64Url(envelope.kdf.salt);
-  const nonce = decodeBase64Url(envelope.wrapping.nonce);
-  const ciphertext = decodeBase64Url(
-    envelope.wrapping.ciphertext
-  );
 
   let rawVaultKey: Uint8Array | null = null;
 
   try {
-    const wrappingKey = await derivePrfWrappingKey(
+    rawVaultKey = await unwrapVaultKeyBytesV2(
       prfResult,
-      salt
+      credentialId,
+      envelope
     );
-
-    const decrypted = await globalThis.crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv: toArrayBuffer(nonce),
-        additionalData: encoder.encode(
-          `unwind-ofa:vault-key:v2:${envelope.keyId}`
-        ),
-        tagLength: 128,
-      },
-      wrappingKey,
-      toArrayBuffer(ciphertext)
-    );
-
-    rawVaultKey = new Uint8Array(decrypted);
 
     return await importVaultKey(rawVaultKey);
   } catch {
@@ -577,15 +795,132 @@ export async function unlockVaultV2(
       'Unable to unlock Vault. The passkey or vault data may be incorrect.'
     );
   } finally {
-    salt.fill(0);
-    nonce.fill(0);
-    ciphertext.fill(0);
     rawVaultKey?.fill(0);
   }
 }
 
 /**
- * Encrypt a credential or other JSON-compatible vault record.
+ * Add another registered passkey to an existing V2 Vault.
+ *
+ * The existing passkey PRF result unwraps the VEK.
+ * The new passkey PRF result creates another independent wrap.
+ *
+ * No saved credential records need to be re-encrypted.
+ *
+ * The new passkey's PRF salt must be generated and evaluated
+ * by WebAuthn before calling this function.
+ */
+export async function addVaultPasskeyWrapV2(
+  existingPrfResult: Uint8Array,
+  existingCredentialId: string,
+  newPrfResult: Uint8Array,
+  newCredentialId: string,
+  newPrfSalt: Uint8Array,
+  envelope: VaultKeyEnvelopeV2
+): Promise<VaultKeyEnvelopeV2> {
+  ensureCryptoAvailable();
+
+  validateCredentialId(existingCredentialId);
+  validateCredentialId(newCredentialId);
+  validateVaultEnvelopeV2(envelope);
+
+  if (existingCredentialId === newCredentialId) {
+    throw new Error(
+      'This passkey is already associated with the Vault.'
+    );
+  }
+
+  if (
+    envelope.wraps.some(
+      (wrap) => wrap.credentialId === newCredentialId
+    )
+  ) {
+    throw new Error(
+      'This passkey already has a Vault key wrap.'
+    );
+  }
+
+  if (envelope.wraps.length >= 50) {
+    throw new Error('The Vault has reached its passkey limit.');
+  }
+
+  if (
+    !(newPrfSalt instanceof Uint8Array) ||
+    newPrfSalt.length !== 32
+  ) {
+    throw new Error('A valid 32-byte Vault PRF salt is required.');
+  }
+
+  let rawVaultKey: Uint8Array | null = null;
+
+  try {
+    rawVaultKey = await unwrapVaultKeyBytesV2(
+      existingPrfResult,
+      existingCredentialId,
+      envelope
+    );
+
+    const newWrap = await createPasskeyWrap(
+      rawVaultKey,
+      newPrfResult,
+      newCredentialId,
+      envelope.keyId,
+      newPrfSalt
+    );
+
+    const updatedEnvelope: VaultKeyEnvelopeV2 = {
+      ...envelope,
+      wraps: [
+        ...envelope.wraps,
+        newWrap,
+      ],
+    };
+
+    validateVaultEnvelopeV2(updatedEnvelope);
+
+    return updatedEnvelope;
+  } finally {
+    rawVaultKey?.fill(0);
+  }
+}
+
+/**
+ * Remove a passkey wrap from a V2 envelope.
+ *
+ * IMPORTANT:
+ * The caller must first ensure another usable passkey
+ * remains. This function refuses to remove the last wrap.
+ */
+export function removeVaultPasskeyWrapV2(
+  credentialId: string,
+  envelope: VaultKeyEnvelopeV2
+): VaultKeyEnvelopeV2 {
+  validateCredentialId(credentialId);
+  validateVaultEnvelopeV2(envelope);
+
+  const remainingWraps = envelope.wraps.filter(
+    (wrap) => wrap.credentialId !== credentialId
+  );
+
+  if (remainingWraps.length === envelope.wraps.length) {
+    throw new Error('The specified passkey wrap was not found.');
+  }
+
+  if (remainingWraps.length === 0) {
+    throw new Error(
+      'The last Vault passkey cannot be removed.'
+    );
+  }
+
+  return {
+    ...envelope,
+    wraps: remainingWraps,
+  };
+}
+
+/**
+ * Encrypt a credential or other JSON-compatible Vault record.
+ *
  * Record encryption remains V1 and is independent of key wrapping.
  */
 export async function encryptVaultRecord<T>(
@@ -631,7 +966,7 @@ export async function encryptVaultRecord<T>(
 }
 
 /**
- * Authenticate and decrypt an encrypted vault record.
+ * Authenticate and decrypt an encrypted Vault record.
  */
 export async function decryptVaultRecord<T>(
   vaultKey: CryptoKey,
