@@ -4,7 +4,8 @@ import rateLimit from 'express-rate-limit';
 import {
   createVault,
   getVault,
-  updateVault,
+  createVaultRecord,
+  getVaultRecords,
 } from '../controllers/vaultController';
 
 import {
@@ -39,6 +40,17 @@ const vaultAccessLimiter = rateLimit({
   },
 });
 
+const vaultRecordWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many vault record creation attempts. Please try again later.',
+  },
+});
+
 // Create a vault.
 router.post(
   '/',
@@ -57,13 +69,22 @@ router.get(
   getVault
 );
 
-// Update the encrypted key envelope.
-router.put(
-  '/',
+// Create an encrypted credential record.
+router.post(
+  '/records',
+  requireVaultTrustedOrigin,
+  vaultRecordWriteLimiter,
+  requireAuthenticatedSession,
+  createVaultRecord
+);
+
+// List encrypted credential records.
+router.get(
+  '/records',
   requireVaultTrustedOrigin,
   vaultAccessLimiter,
   requireAuthenticatedSession,
-  updateVault
+  getVaultRecords
 );
 
 export default router;
