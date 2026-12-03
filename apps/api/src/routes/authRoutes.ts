@@ -38,6 +38,8 @@ import {
   verifyEmailChangePasskey,
   requestEmailChange,
   verifyEmailChange,
+  vaultPrfTestOptions,
+  verifyVaultPrfTest,
   accountDeletionPasskeyOptions,
   verifyAccountDeletionPasskey,
   deleteAccount,
@@ -336,6 +338,29 @@ const recoveryCompletionLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Vault PRF test rate limiters
+const vaultPrfTestOptionsLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many Vault passkey test attempts. Please try again later.',
+  },
+});
+
+const vaultPrfTestVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many Vault passkey verification attempts. Please try again later.',
+  },
+});
+
 // Email change rate limiters
 const emailChangePasskeyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -381,6 +406,23 @@ const accountDeletionLimiter = rateLimit({
     message: 'Too many account deletion requests. Please try again later.',
   },
 });
+
+// Vault PRF test
+router.post(
+  '/vault/passkey/prf/options',
+  requireTrustedOrigin,
+  vaultPrfTestOptionsLimiter,
+  requireAuthenticatedSession,
+  vaultPrfTestOptions
+);
+
+router.post(
+  '/vault/passkey/prf/verify',
+  requireTrustedOrigin,
+  vaultPrfTestVerifyLimiter,
+  requireAuthenticatedSession,
+  verifyVaultPrfTest
+);
 
 // Email-change passkey reauthentication
 router.post(
