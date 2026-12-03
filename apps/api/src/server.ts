@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import type { Request, Response } from 'express';
 
 import authRoutes from './routes/authRoutes';
+import vaultRoutes from './routes/vaultRoutes';
 
 const app = express();
 
@@ -46,6 +47,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/vault', vaultRoutes);
 
 const PORT = process.env.PORT || 4000;
 
