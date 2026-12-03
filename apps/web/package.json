@@ -12,6 +12,7 @@
   "dependencies": {
     "@simplewebauthn/browser": "^14.0.0",
     "@supabase/supabase-js": "^2.119.2",
+    "hash-wasm": "^4.13.0",
     "lucide-react": "^1.78.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
