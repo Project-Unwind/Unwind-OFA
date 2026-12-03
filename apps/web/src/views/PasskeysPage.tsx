@@ -1,7 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { startRegistration } from '@simplewebauthn/browser';
+import {
+  startAuthentication,
+  startRegistration,
+} from '@simplewebauthn/browser';
 import {
   Fingerprint,
   Plus,
@@ -14,6 +17,7 @@ import {
   Smartphone,
   Monitor,
   KeyRound,
+  ShieldCheck as TestIcon,
 } from 'lucide-react';
 
 import './DashboardPage.css';
@@ -46,6 +50,27 @@ function getErrorMessage(error: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
+function getPrfResultBytes(value: unknown): Uint8Array | null {
+  if (value instanceof ArrayBuffer) {
+    return new Uint8Array(value);
+  }
+
+  if (ArrayBuffer.isView(value)) {
+    const view = value as ArrayBufferView;
+    const source = new Uint8Array(
+      view.buffer,
+      view.byteOffset,
+      view.byteLength,
+    );
+
+    const copy = new Uint8Array(source.byteLength);
+    copy.set(source);
+    return copy;
+  }
+
+  return null;
+}
+
 function formatDate(value: string | null): string {
   if (!value) {
     return 'Never';
@@ -67,6 +92,7 @@ function PasskeysPage() {
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [testingPrf, setTestingPrf] = useState(false);
   const [busyCredential, setBusyCredential] = useState<string | null>(null);
   const [editingCredential, setEditingCredential] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
@@ -88,6 +114,7 @@ function PasskeysPage() {
       const response = await fetch('/api/auth/passkeys', {
         method: 'GET',
         credentials: 'include',
+        cache: 'no-store',
       });
 
       const data: ApiResponse = await response.json();
@@ -121,6 +148,7 @@ function PasskeysPage() {
           headers: {
             'Content-Type': 'application/json',
           },
+          cache: 'no-store',
         },
       );
 
@@ -137,12 +165,11 @@ function PasskeysPage() {
         );
       }
 
-    const registrationResponse = await startRegistration({
+      const registrationResponse = await startRegistration({
         optionsJSON: optionsData.options,
       });
 
       // Keep PRF extension results inside the browser.
-      // They must never be transmitted to the API.
       const {
         prf: _prfResults,
         ...safeExtensionResults
@@ -161,7 +188,7 @@ function PasskeysPage() {
           headers: {
             'Content-Type': 'application/json',
           },
-            body: JSON.stringify({
+          body: JSON.stringify({
             challengeId: optionsData.challengeId,
             response: safeRegistrationResponse,
           }),
@@ -191,6 +218,137 @@ function PasskeysPage() {
       }
     } finally {
       setAdding(false);
+    }
+  };
+
+  const handleTestVaultPrf = async () => {
+    setTestingPrf(true);
+    setMessage('');
+
+    try {
+      // Step 1: Ask the API for a dedicated authentication challenge.
+      const optionsResponse = await fetch(
+        '/api/auth/vault/passkey/prf/options',
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          cache: 'no-store',
+        },
+      );
+
+      const optionsData: ApiResponse = await optionsResponse.json();
+
+      if (
+        !optionsResponse.ok ||
+        !optionsData.success ||
+        !optionsData.options ||
+        !optionsData.challengeId
+      ) {
+        throw new Error(
+          optionsData.message || 'Unable to start the Vault PRF test.',
+        );
+      }
+
+      // Step 2: Generate a fresh random 32-byte PRF salt locally.
+      const salt = crypto.getRandomValues(new Uint8Array(32));
+      const saltBuffer = new Uint8Array(salt).buffer;
+
+      // Step 3: Request normal passkey authentication with the PRF extension.
+      const authenticationResponse = await startAuthentication({
+        optionsJSON: {
+          ...optionsData.options,
+          extensions: {
+            ...optionsData.options.extensions,
+            prf: {
+              eval: {
+                first: saltBuffer,
+              },
+            },
+          },
+        },
+      });
+
+      // Step 4: Inspect the PRF result locally.
+      // Never transmit, display, log, or persist these bytes.
+      const extensionResults = authenticationResponse.clientExtensionResults as {
+        prf?: {
+          results?: {
+            first?: unknown;
+          };
+        };
+      };
+
+      const prfBytes = getPrfResultBytes(
+        extensionResults.prf?.results?.first,
+      );
+
+      const prfSupported = prfBytes?.byteLength === 32;
+
+      // Step 5: Remove PRF output before sending the assertion to the API.
+      const {
+        prf: _prfResults,
+        ...safeExtensionResults
+      } = authenticationResponse.clientExtensionResults || {};
+
+      const safeAuthenticationResponse = {
+        ...authenticationResponse,
+        clientExtensionResults: safeExtensionResults,
+      };
+
+      // Step 6: The API verifies the ordinary WebAuthn assertion.
+      const verifyResponse = await fetch(
+        '/api/auth/vault/passkey/prf/verify',
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          cache: 'no-store',
+          body: JSON.stringify({
+            challengeId: optionsData.challengeId,
+            response: safeAuthenticationResponse,
+          }),
+        },
+      );
+
+      const verifyData: ApiResponse = await verifyResponse.json();
+
+      if (!verifyResponse.ok || !verifyData.success) {
+        throw new Error(
+          verifyData.message || 'The passkey assertion could not be verified.',
+        );
+      }
+
+      // Only the result status is retained in React state.
+      if (prfSupported) {
+        showMessage(
+          'Success! Your passkey returned a valid 32-byte Vault PRF result on this device.',
+          'success',
+        );
+      } else {
+        showMessage(
+          'Passkey authentication succeeded, but this authenticator did not return a usable PRF result. It may not support the PRF extension.',
+          'error',
+        );
+      }
+
+      // Drop our local reference to the PRF output.
+      prfBytes?.fill(0);
+    } catch (error: unknown) {
+      if (error instanceof Error && error.name === 'NotAllowedError') {
+        showMessage(
+          'The passkey test was cancelled or timed out. You can try again.',
+          'error',
+        );
+      } else {
+        showMessage(getErrorMessage(error), 'error');
+      }
+    } finally {
+      setTestingPrf(false);
     }
   };
 
@@ -339,15 +497,32 @@ function PasskeysPage() {
               </p>
             </div>
 
-            <button
-              type="button"
-              className="dashboard-add-passkey"
-              onClick={handleAddPasskey}
-              disabled={adding || loading}
-            >
-              <Plus size={17} />
-              {adding ? 'Adding passkey...' : 'Add passkey'}
-            </button>
+            <div className="passkey-actions">
+              <button
+                type="button"
+                className="dashboard-add-passkey"
+                onClick={handleTestVaultPrf}
+                disabled={
+                  loading ||
+                  adding ||
+                  testingPrf ||
+                  passkeys.length === 0
+                }
+              >
+                <TestIcon size={17} />
+                {testingPrf ? 'Testing PRF...' : 'Test Vault PRF'}
+              </button>
+
+              <button
+                type="button"
+                className="dashboard-add-passkey"
+                onClick={handleAddPasskey}
+                disabled={adding || loading || testingPrf}
+              >
+                <Plus size={17} />
+                {adding ? 'Adding passkey...' : 'Add passkey'}
+              </button>
+            </div>
           </div>
 
           {loading ? (
@@ -465,10 +640,10 @@ function PasskeysPage() {
                         </span>
 
                         {(passkey.transports || []).length > 0 && (
-  <span className="passkey-transport">
-    {passkey.transports.join(', ')}
-  </span>
-)}
+                          <span className="passkey-transport">
+                            {passkey.transports.join(', ')}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -496,7 +671,7 @@ function PasskeysPage() {
             type="button"
             className="dashboard-refresh-passkeys"
             onClick={() => void loadPasskeys()}
-            disabled={loading || adding}
+            disabled={loading || adding || testingPrf}
           >
             <RefreshCw
               size={14}
