@@ -1,522 +1,1071 @@
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ================================================================== */
+/*  TOKENS                                                             */
+/*  Deep teal (shield) · wine (protector) · frost · signal aqua        */
+/*  Gold belongs to the protector, coral to warnings and Connect.      */
+/* ================================================================== */
+
 .ofa-home {
-  overflow: hidden;
+  --deep: #041c24; /* keep in sync with SHIELD_BG in HomePage.tsx */
+  --deep-2: #0a2f3a;
+  --wine: #230b1f; /* keep in sync with GUARD_BG in HomePage.tsx */
+  --frost: #e8f4f1;
+  --frost-2: #f5fbf9;
+  --aqua: #3df0cc;
+  --aqua-deep: #0a5c63;
+  --coral: #ff6f61;
+  --gold: #ffbf3c;
+  --ink: #062129;
+
+  --text: #eaf7f4;
+  --muted: #8fb4b3;
+  --muted-ink: #3f6a6f;
+  --line: rgba(234, 247, 244, 0.14);
+  --line-ink: rgba(6, 33, 41, 0.16);
+
+  --f-head: 'Bricolage Grotesque', system-ui, sans-serif;
+  --f-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-code: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  overflow-x: clip; /* clip, not hidden, so sticky headings still work */
+  color: var(--text);
+  background: var(--deep);
+  font-family: var(--f-body);
+  font-size: 17px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
 }
 
-.ofa-eyebrow {
-  display: flex;
+/* :where() keeps these resets at zero extra specificity so component classes always win */
+.ofa-home :where(h1, h2, h3, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+}
+
+.ofa-home :where(h1, h2, h3) {
+  font-family: var(--f-head);
+  font-weight: 700;
+}
+
+.ofa-home :where(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+
+/* Section colour contexts: every section sets its own text / rule / focus colours */
+.ofa-dark {
+  --fg: var(--text);
+  --fg-muted: var(--muted);
+  --rule: var(--line);
+  --focus: var(--aqua);
+  color: var(--fg);
+}
+
+.ofa-light {
+  --fg: var(--ink);
+  --fg-muted: var(--muted-ink);
+  --rule: var(--line-ink);
+  --focus: var(--aqua-deep);
+  color: var(--fg);
+  background: var(--frost);
+}
+
+.ofa-aqua {
+  --fg: var(--ink);
+  --fg-muted: #0b3b43;
+  --rule: rgba(6, 33, 41, 0.35);
+  --focus: var(--ink);
+  color: var(--fg);
+  background: var(--aqua);
+}
+
+.ofa-home a:focus-visible,
+.ofa-home button:focus-visible,
+.ofa-home summary:focus-visible {
+  outline: 3px solid var(--focus, var(--aqua));
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.ofa-section {
+  padding: clamp(80px, 11vw, 150px) 6%;
+}
+
+.ofa-wrap {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.ofa-h2 {
+  max-width: 16ch;
+  font-size: clamp(36px, 4.6vw, 66px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+
+.ofa-h2-wide {
+  max-width: 20ch;
+}
+
+.ofa-lead {
+  max-width: 48ch;
+  margin-top: 22px;
+  color: var(--fg-muted);
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+/* ================================================================== */
+/*  BUTTONS                                                            */
+/* ================================================================== */
+
+.ofa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 15px 28px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  font: 600 16px var(--f-body);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.ofa-btn-primary {
+  color: var(--deep);
+  background: var(--aqua);
+}
+
+.ofa-btn-primary:hover {
+  transform: translateY(-2px);
+  background: #7af5dc;
+}
+
+.ofa-btn-line {
+  color: var(--text);
+  border-color: rgba(234, 247, 244, 0.32);
+}
+
+.ofa-btn-line:hover {
+  border-color: var(--aqua);
+  background: rgba(61, 240, 204, 0.08);
+}
+
+.ofa-btn-lg {
+  padding: 19px 34px;
+  font-size: 17px;
+}
+
+/* ================================================================== */
+/*  3D FRAME (shared)                                                  */
+/* ================================================================== */
+
+.ofa-frame {
+  position: absolute;
+  inset: 0;
+}
+
+.ofa-stage-canvas {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 1.1s ease;
+}
+
+.ofa-frame[data-ready='true'] .ofa-stage-canvas {
+  opacity: 1;
+}
+
+.ofa-frame-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+
+.ofa-frame[data-ready='true'] .ofa-frame-fallback {
+  opacity: 0;
+}
+
+.ofa-frame-error {
+  position: absolute;
+  left: 50%;
+  bottom: 14%;
+  width: min(80%, 460px);
+  transform: translateX(-50%);
+  color: var(--coral);
+  font-size: 14px;
+  text-align: center;
+}
+
+.ofa-fallback {
+  width: 170px;
+  height: 170px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.ofa-fallback-aqua {
+  color: var(--aqua);
+  border: 1px solid rgba(61, 240, 204, 0.4);
+  background: radial-gradient(circle, rgba(61, 240, 204, 0.16), transparent 70%);
+}
+
+.ofa-fallback-gold {
+  color: var(--gold);
+  border: 1px solid rgba(255, 191, 60, 0.35);
+  background: radial-gradient(circle, rgba(255, 191, 60, 0.1), transparent 70%);
+}
+
+/* Floating labels that sit on top of a 3D stage */
+.ofa-callout {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: var(--ofa-accent);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 2px;
-}
-
-.ofa-status-dot {
-  width: 7px;
-  height: 7px;
-  display: inline-block;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--ofa-accent);
-  box-shadow: 0 0 12px rgba(22, 245, 208, 0.7);
-}
-
-.ofa-hero {
-  min-height: 700px;
-  padding: 95px 8% 30px;
-  position: relative;
-  display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
-  align-items: center;
-  gap: 25px;
-  background:
-    radial-gradient(ellipse at 75% 45%, rgba(10, 88, 73, 0.14), transparent 42%),
-    linear-gradient(180deg, #030909, #020606);
-}
-
-.ofa-hero-glow {
-  position: absolute;
-  width: 500px;
-  height: 500px;
-  right: 8%;
-  top: 10%;
-  border-radius: 50%;
-  background: rgba(22, 245, 208, 0.045);
-  filter: blur(100px);
+  padding: 10px 16px 10px 12px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(4, 28, 36, 0.72);
+  backdrop-filter: blur(10px);
   pointer-events: none;
 }
 
-.ofa-hero-content {
-  position: relative;
-  z-index: 2;
-  max-width: 650px;
+.ofa-callout svg {
+  color: var(--aqua);
 }
 
-.ofa-hero h1,
-.ofa-section-heading h2,
-.ofa-security-copy h2,
-.ofa-connect-panel h2,
-.ofa-closing-section h2 {
-  font-family: var(--ofa-font-heading);
-  letter-spacing: -2.5px;
+.ofa-callout-gold {
+  padding-left: 16px;
+  color: #ffe2a3;
+  border-color: rgba(255, 191, 60, 0.3);
+  background: rgba(35, 11, 31, 0.78);
+}
+
+/* ================================================================== */
+/*  HERO: headline on the left, shield bleeding in from the right      */
+/* ================================================================== */
+
+.ofa-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: min(100vh, 940px);
+  padding: 110px 6% 0;
+  background: var(--deep);
+}
+
+.ofa-hero-inner {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(8px, 2vw, 32px);
+}
+
+.ofa-hero-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 24px 0;
 }
 
 .ofa-hero h1 {
-  margin: 28px 0 22px;
-  font-size: clamp(43px, 5.2vw, 70px);
-  line-height: 1.1;
-  letter-spacing: -3.8px;
+  font-size: clamp(44px, 6.2vw, 96px);
+  font-weight: 800;
+  font-stretch: 90%;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
 }
 
-.ofa-hero h1 span,
-.ofa-section-heading h2 span,
-.ofa-security-copy h2 span,
-.ofa-connect-panel h2 span,
-.ofa-closing-section h2 span {
-  color: var(--ofa-accent);
+/* The stage sits on the same grid as everything else, then bleeds off the right edge of the screen. */
+.ofa-hero-stage {
+  position: relative;
+  z-index: 1;
+  height: clamp(480px, 74vh, 780px);
+  margin-right: calc((100vw - min(88vw, 1240px)) / -2);
 }
 
-.ofa-hero-description {
-  max-width: 530px;
-  color: #94a6a0;
-  font-size: 15px;
-  line-height: 1.9;
+.ofa-hero-canvas {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: radial-gradient(ellipse 72% 64% at 50% 50%, #000 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse 72% 64% at 50% 50%, #000 55%, transparent 100%);
 }
 
-.ofa-hero-actions {
+.ofa-callout-a {
+  left: 4%;
+  top: 20%;
+}
+
+.ofa-callout-b {
+  right: calc(8% + (100vw - min(88vw, 1240px)) / 2);
+  bottom: 18%;
+}
+
+.ofa-hero-lede {
+  max-width: 480px;
+  margin-top: 30px;
+  color: #b4d3d1;
+  font-size: 19px;
+  line-height: 1.65;
+}
+
+.ofa-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin-top: 32px;
+  margin-top: 36px;
 }
 
-.ofa-hero-assurance {
+.ofa-assurance {
   display: flex;
   flex-wrap: wrap;
-  gap: 24px;
-  margin-top: 40px;
-  color: #8b9c97;
-  font-size: 11px;
+  gap: 10px 28px;
+  margin-top: 30px;
+  color: var(--muted);
+  font-size: 15px;
 }
 
-.ofa-hero-assurance span {
-  display: flex;
+.ofa-assurance span {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 
-.ofa-hero-assurance svg {
-  color: var(--ofa-accent);
+.ofa-assurance svg {
+  color: var(--aqua);
 }
 
-.ofa-hero-visual {
-  min-height: 440px;
+/* the one orchestrated entrance on the page */
+.ofa-rise {
+  animation: ofa-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+
+@keyframes ofa-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ofa-rail {
   position: relative;
-  display: grid;
-  place-items: center;
-}
-
-.ofa-orbit {
-  position: absolute;
-  aspect-ratio: 1;
-  border: 1px solid rgba(22, 245, 208, 0.13);
-  border-radius: 50%;
-}
-
-.ofa-orbit-one {
-  width: 250px;
-  border-style: dashed;
-  animation: ofa-rotate 50s linear infinite;
-}
-
-.ofa-orbit-two {
-  width: 355px;
-}
-
-.ofa-orbit-three {
-  width: 430px;
-  border-color: rgba(22, 245, 208, 0.07);
-}
-
-@keyframes ofa-rotate {
-  to { transform: rotate(360deg); }
-}
-
-.ofa-visual-core {
-  width: 165px;
-  height: 165px;
-  display: grid;
-  place-items: center;
   z-index: 2;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(22, 245, 208, 0.2), rgba(22, 245, 208, 0.02) 68%);
-  box-shadow: 0 0 90px rgba(22, 245, 208, 0.12);
-}
-
-.ofa-core-inner {
-  width: 105px;
-  height: 105px;
-  display: grid;
-  place-items: center;
-  color: var(--ofa-accent);
-  border: 1px solid rgba(22, 245, 208, 0.35);
-  border-radius: 30px;
-  background: linear-gradient(145deg, #102b27, #07100f);
-  transform: rotate(45deg);
-}
-
-.ofa-core-inner svg {
-  transform: rotate(-45deg);
-}
-
-.ofa-orbit-node {
-  width: 53px;
-  height: 53px;
-  position: absolute;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  color: var(--ofa-accent);
-  border: 1px solid rgba(22, 245, 208, 0.27);
-  border-radius: 17px;
-  background: #0b1917;
-  box-shadow: 0 8px 30px #000;
-}
-
-.ofa-node-top { top: 27px; }
-.ofa-node-right { right: 25px; top: 48%; }
-.ofa-node-left { left: 25px; top: 48%; }
-
-.ofa-visual-caption {
-  position: absolute;
-  bottom: 2px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #81958f;
-  font-size: 9px;
-  letter-spacing: 2px;
-}
-
-.ofa-hero-bottom {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  padding-top: 25px;
-  border-top: 1px solid var(--ofa-border);
-  color: #71837e;
-  font-size: 9px;
-  letter-spacing: 1.6px;
-}
-
-.ofa-hero-bottom i {
-  width: 4px;
-  height: 4px;
-  display: inline-block;
-  margin: 0 10px 2px;
-  border-radius: 50%;
-  background: var(--ofa-accent);
-}
-
-.ofa-platform-section,
-.ofa-security-section,
-.ofa-connect-section,
-.ofa-closing-section {
-  padding: 110px 8%;
-}
-
-.ofa-platform-section {
-  background: #050b0a;
-}
-
-.ofa-section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: end;
-  gap: 35px;
-  margin-bottom: 48px;
-}
-
-.ofa-section-heading h2,
-.ofa-security-copy h2,
-.ofa-connect-panel h2,
-.ofa-closing-section h2 {
-  margin: 20px 0;
-  font-size: clamp(36px, 4vw, 52px);
-  line-height: 1.15;
-}
-
-.ofa-section-heading > p {
-  max-width: 390px;
-  color: var(--ofa-muted);
-  font-size: 14px;
-  line-height: 1.9;
-}
-
-.ofa-product-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
+  margin: 0 0 0;
+  border-top: 1px solid var(--line);
 }
 
-.ofa-product-card {
-  min-height: 310px;
-  padding: 30px;
+.ofa-rail-item {
   display: flex;
-  flex-direction: column;
-  border: 1px solid var(--ofa-border);
-  border-radius: 15px;
-  background: linear-gradient(145deg, #0c1715, #07100f);
-  transition: 0.25s ease;
-}
-
-.ofa-product-card:hover {
-  transform: translateY(-5px);
-  border-color: rgba(22, 245, 208, 0.35);
-}
-
-.ofa-card-top {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 30px;
+  gap: 16px;
+  padding: 24px 24px 28px 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: color 0.2s ease;
 }
 
-.ofa-product-icon {
-  width: 49px;
-  height: 49px;
+.ofa-rail-item + .ofa-rail-item {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.ofa-rail-item svg {
+  flex-shrink: 0;
+  color: var(--aqua);
+}
+
+.ofa-rail-item strong {
+  display: block;
+  color: var(--text);
+  font: 700 19px var(--f-head);
+}
+
+.ofa-rail-item:hover {
+  color: var(--text);
+}
+
+/* ================================================================== */
+/*  LEDGER: risks on the left, answers on the right                    */
+/* ================================================================== */
+
+.ofa-ledger-grid {
   display: grid;
-  place-items: center;
-  color: var(--ofa-accent);
-  border: 1px solid rgba(22, 245, 208, 0.2);
-  border-radius: 13px;
-  background: rgba(22, 245, 208, 0.06);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(32px, 6vw, 96px);
+  align-items: start;
 }
 
-.ofa-product-number {
-  color: #52635e;
-  font-size: 12px;
+.ofa-ledger-head {
+  position: sticky;
+  top: 110px;
 }
 
-.ofa-product-tag {
-  color: var(--ofa-accent);
-  font-size: 9px;
-  letter-spacing: 1.7px;
-}
-
-.ofa-product-card h3 {
-  margin: 12px 0;
-  font: 600 22px var(--ofa-font-heading);
-}
-
-.ofa-product-card p,
-.ofa-security-copy > p,
-.ofa-connect-panel p {
-  color: var(--ofa-muted);
-  font-size: 13px;
-  line-height: 1.9;
-}
-
-.ofa-card-link,
-.ofa-text-link {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: fit-content;
-  margin-top: auto;
-  padding-top: 22px;
-  color: var(--ofa-accent);
-  font-size: 12px;
+.ofa-ledger-cols {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 28px;
+  padding-bottom: 14px;
+  color: var(--fg-muted);
+  font-size: 15px;
   font-weight: 600;
 }
 
-.ofa-security-section {
+.ofa-rows {
+  border-bottom: 1px solid var(--rule);
+}
+
+.ofa-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 28px;
+  padding: 30px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.ofa-row dt {
+  color: var(--fg-muted);
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.ofa-row dd {
+  font: 600 21px/1.35 var(--f-head);
+  letter-spacing: -0.01em;
+}
+
+/* ================================================================== */
+/*  PLATFORM: pick a layer, read its panel                             */
+/* ================================================================== */
+
+.ofa-platform {
+  background: var(--deep-2);
+}
+
+.ofa-platform-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 4fr) minmax(0, 8fr);
+  gap: clamp(24px, 4vw, 64px);
+  margin-top: 56px;
+}
+
+.ofa-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ofa-tab,
+.ofa-tabpanel {
+  --tone: var(--aqua);
+}
+
+.ofa-tab[data-tone='gold'],
+.ofa-tabpanel[data-tone='gold'] {
+  --tone: var(--gold);
+}
+
+.ofa-tab[data-tone='coral'],
+.ofa-tabpanel[data-tone='coral'] {
+  --tone: var(--coral);
+}
+
+.ofa-tab {
+  display: flex;
   align-items: center;
-  gap: 80px;
-  background: #020606;
-}
-
-.ofa-security-visual {
-  min-height: 340px;
-  position: relative;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--ofa-border);
-  border-radius: 20px;
-  background: radial-gradient(circle, rgba(22, 245, 208, 0.08), transparent 65%);
-}
-
-.ofa-security-ring {
-  width: 150px;
-  height: 150px;
-  display: grid;
-  place-items: center;
-  color: var(--ofa-accent);
-  border: 1px solid rgba(22, 245, 208, 0.35);
-  border-radius: 50%;
-  box-shadow: 0 0 70px rgba(22, 245, 208, 0.09);
-}
-
-.ofa-security-label {
-  position: absolute;
-  padding: 10px 13px;
-  color: var(--ofa-accent);
-  border: 1px solid var(--ofa-border);
-  border-radius: 7px;
-  background: #091311;
-  font-size: 9px;
-  letter-spacing: 1px;
-}
-
-.ofa-label-one { top: 25px; left: 20px; }
-.ofa-label-two { right: 20px; bottom: 25px; }
-
-.ofa-security-copy h2 {
-  margin-bottom: 20px;
-}
-
-.ofa-security-copy ul {
-  display: grid;
   gap: 16px;
-  padding: 0;
-  margin: 27px 0;
-  list-style: none;
-  color: #b5c6c0;
-  font-size: 12px;
+  padding: 20px 22px;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  border: 0;
+  border-left: 3px solid var(--line);
+  border-radius: 0 14px 14px 0;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease;
 }
 
-.ofa-security-copy li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.ofa-tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
 }
 
-.ofa-connect-section {
-  background: #050b0a;
+.ofa-tab[aria-selected='true'] {
+  color: var(--text);
+  border-left-color: var(--tone);
+  background: rgba(255, 255, 255, 0.07);
 }
 
-.ofa-connect-panel {
-  padding: 55px;
+.ofa-tab-icon {
+  width: 46px;
+  height: 46px;
   display: grid;
-  grid-template-columns: 1fr 0.7fr;
-  align-items: center;
-  gap: 30px;
-  border: 1px solid var(--ofa-border);
-  border-radius: 20px;
-  background: linear-gradient(120deg, #0b1916, #07100f);
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--tone);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
 }
 
-.ofa-connect-panel > div:first-child {
-  max-width: 550px;
-}
-
-.ofa-connect-panel p {
-  margin-bottom: 25px;
-}
-
-.ofa-connect-symbol {
-  min-height: 220px;
+.ofa-tab-text {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  color: var(--ofa-accent);
-  border: 1px dashed rgba(22, 245, 208, 0.2);
-  border-radius: 15px;
-}
-
-.ofa-connect-symbol span {
-  font-size: 10px;
-  letter-spacing: 2px;
-}
-
-.ofa-closing-section {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  background: radial-gradient(ellipse at 50% 100%, rgba(22, 245, 208, 0.09), transparent 55%);
-}
-
-.ofa-closing-section h2 {
-  font-size: clamp(44px, 6vw, 68px);
-}
-
-.ofa-closing-section > p {
-  margin: 0 0 30px;
-  color: var(--ofa-muted);
+  gap: 2px;
   font-size: 14px;
 }
 
-@media (max-width: 1000px) {
-  .ofa-hero {
-    grid-template-columns: 1fr;
-    padding-top: 80px;
-  }
+.ofa-tab-text strong {
+  color: var(--text);
+  font: 700 19px var(--f-head);
+}
 
-  .ofa-hero-content {
-    max-width: 750px;
-  }
+.ofa-tabpanel {
+  min-height: 440px;
+  padding: clamp(28px, 4vw, 56px);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--deep);
+  box-shadow: inset 0 3px 0 var(--tone);
+  animation: ofa-swap 0.35s ease both;
+}
 
-  .ofa-hero-visual {
-    min-height: 420px;
+@keyframes ofa-swap {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
-
-  .ofa-product-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .ofa-security-section {
-    gap: 40px;
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
-@media (max-width: 700px) {
-  .ofa-hero,
-  .ofa-platform-section,
-  .ofa-security-section,
-  .ofa-connect-section,
-  .ofa-closing-section {
-    padding: 75px 5%;
+.ofa-panel-tag {
+  color: var(--tone);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ofa-tabpanel h3 {
+  margin: 10px 0 14px;
+  font-size: clamp(30px, 3.4vw, 46px);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.ofa-tabpanel > p:not(.ofa-cipher) {
+  max-width: 46ch;
+  color: #b4d3d1;
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+.ofa-readout {
+  max-width: 520px;
+  margin-top: 34px;
+}
+
+.ofa-readout div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ofa-readout div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.ofa-readout dt {
+  color: var(--muted);
+}
+
+.ofa-readout dd {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+}
+
+.ofa-cipher {
+  max-width: 520px;
+  margin-top: 18px;
+  overflow: hidden;
+  color: var(--tone);
+  font: 400 14px var(--f-code);
+  letter-spacing: 0.06em;
+  opacity: 0.65;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ofa-panel-link {
+  display: inline-block;
+  margin-top: 30px;
+  color: var(--tone);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+/* ================================================================== */
+/*  PROTECTOR: stage on the left, copy on the right                    */
+/*  The old gold wash behind this section is gone on purpose.          */
+/* ================================================================== */
+
+.ofa-guard {
+  background: var(--wine);
+}
+
+.ofa-guard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: clamp(24px, 5vw, 80px);
+  align-items: center;
+}
+
+.ofa-guard-stage {
+  position: relative;
+  height: clamp(480px, 72vh, 740px);
+}
+
+.ofa-guard-canvas {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 62%, transparent 100%);
+  mask-image: radial-gradient(ellipse closest-side at 50% 50%, #000 62%, transparent 100%);
+}
+
+.ofa-guard-a {
+  left: 2%;
+  top: 24%;
+}
+
+.ofa-guard-b {
+  right: 2%;
+  bottom: 22%;
+}
+
+.ofa-points {
+  margin-top: 36px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ofa-points li {
+  display: flex;
+  gap: 16px;
+  padding: 22px 0;
+  color: var(--fg-muted);
+  font-size: 16px;
+  line-height: 1.55;
+  border-top: 1px solid var(--rule);
+}
+
+.ofa-points strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--fg);
+  font: 700 19px var(--f-head);
+  letter-spacing: -0.01em;
+}
+
+.ofa-tick {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--gold);
+  border: 1px solid rgba(255, 191, 60, 0.4);
+  border-radius: 50%;
+}
+
+.ofa-link-gold {
+  display: inline-block;
+  margin-top: 30px;
+  color: var(--gold);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+/* ================================================================== */
+/*  HOW IT WORKS: a true sequence, on the signal-aqua band             */
+/* ================================================================== */
+
+.ofa-steps {
+  margin-top: 64px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.ofa-step {
+  display: grid;
+  grid-template-columns: clamp(80px, 12vw, 170px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(20px, 4vw, 56px);
+  padding: 36px 0;
+  border-top: 2px solid var(--ink);
+}
+
+.ofa-step-number {
+  font: 800 clamp(64px, 9vw, 128px) / 0.9 var(--f-head);
+  letter-spacing: -0.05em;
+}
+
+.ofa-step-body h3 {
+  font-size: clamp(26px, 3vw, 38px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.ofa-step-body p {
+  max-width: 46ch;
+  margin-top: 10px;
+  color: var(--fg-muted);
+  font-size: 18px;
+  line-height: 1.55;
+}
+
+.ofa-step-note {
+  padding: 8px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+}
+
+/* ================================================================== */
+/*  CONNECT                                                            */
+/* ================================================================== */
+
+.ofa-connect-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 72px);
+  padding: clamp(28px, 5vw, 64px);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--deep-2);
+}
+
+.ofa-connect-copy .ofa-btn {
+  margin-top: 34px;
+}
+
+.ofa-checks {
+  display: grid;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.ofa-checks li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.ofa-checks svg {
+  flex-shrink: 0;
+  color: var(--coral);
+}
+
+.ofa-code-figure {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #02131a;
+}
+
+.ofa-code-figure figcaption {
+  padding: 14px 20px;
+  color: var(--muted);
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ofa-code {
+  margin: 0;
+  padding: 24px 20px;
+  overflow-x: auto;
+  color: #cfe9e6;
+  font: 400 14.5px/1.8 var(--f-code);
+  white-space: pre;
+}
+
+.ofa-code-line {
+  display: block;
+}
+
+.ofa-tok-c {
+  color: #6f9694;
+}
+
+.ofa-tok-k {
+  color: var(--coral);
+}
+
+.ofa-tok-t {
+  color: #cfe9e6;
+}
+
+/* ================================================================== */
+/*  FAQ                                                                */
+/* ================================================================== */
+
+.ofa-faq {
+  background: var(--frost-2);
+}
+
+.ofa-faq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(32px, 6vw, 96px);
+  align-items: start;
+}
+
+.ofa-faq-list {
+  border-bottom: 1px solid var(--rule);
+}
+
+.ofa-faq details {
+  border-top: 1px solid var(--rule);
+}
+
+.ofa-faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px 0;
+  font: 700 21px/1.3 var(--f-head);
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ofa-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.ofa-faq summary svg {
+  flex-shrink: 0;
+  color: var(--aqua-deep);
+  transition: transform 0.25s ease;
+}
+
+.ofa-faq details[open] summary svg {
+  transform: rotate(45deg);
+}
+
+.ofa-faq details p {
+  max-width: 54ch;
+  padding: 0 0 28px;
+  color: var(--fg-muted);
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+/* ================================================================== */
+/*  CLOSING                                                            */
+/* ================================================================== */
+
+.ofa-closing {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--deep);
+}
+
+.ofa-closing-shield {
+  position: absolute;
+  z-index: -1;
+  right: -4%;
+  top: 50%;
+  width: min(560px, 60vw);
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--aqua);
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.18;
+}
+
+.ofa-closing-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: end;
+  gap: clamp(32px, 5vw, 80px);
+}
+
+.ofa-closing h2 {
+  font-size: clamp(52px, 8vw, 124px);
+  font-weight: 800;
+  font-stretch: 90%;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+}
+
+.ofa-closing-side > p {
+  max-width: 34ch;
+  color: var(--muted);
+  font-size: 19px;
+  line-height: 1.6;
+}
+
+/* ================================================================== */
+/*  RESPONSIVE                                                         */
+/* ================================================================== */
+
+@media (max-width: 900px) {
+  .ofa-hero {
+    min-height: 0;
+    padding: 96px 6% 0;
   }
 
-  .ofa-hero h1 {
-    font-size: clamp(39px, 10vw, 56px);
-    letter-spacing: -2.5px;
+  .ofa-hero-inner {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
 
-  .ofa-hero-bottom {
-    flex-direction: column;
+  .ofa-hero-copy {
+    padding-bottom: 0;
   }
 
-  .ofa-section-heading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
+  .ofa-hero-stage {
+    height: 400px;
+    margin: 8px calc((100vw - 88vw) / -2) 0;
   }
 
-  .ofa-product-grid,
-  .ofa-security-section,
-  .ofa-connect-panel {
+  .ofa-callout-a {
+    left: 8%;
+    top: 12%;
+  }
+
+  .ofa-callout-b {
+    right: 8%;
+    bottom: 10%;
+  }
+
+  .ofa-rail {
     grid-template-columns: 1fr;
   }
 
-  .ofa-security-visual {
-    min-height: 290px;
+  .ofa-rail-item,
+  .ofa-rail-item + .ofa-rail-item {
+    padding: 20px 0;
+    border-left: 0;
   }
 
-  .ofa-connect-panel {
-    padding: 30px 22px;
+  .ofa-rail-item + .ofa-rail-item {
+    border-top: 1px solid var(--line);
   }
 
-  .ofa-hero-assurance {
-    flex-direction: column;
-    gap: 12px;
+  .ofa-ledger-grid,
+  .ofa-faq-grid,
+  .ofa-guard-grid,
+  .ofa-closing-grid,
+  .ofa-connect-card,
+  .ofa-platform-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ofa-ledger-head {
+    position: static;
+  }
+
+  .ofa-ledger-cols {
+    display: none;
+  }
+
+  .ofa-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  /* tabs become a horizontal strip */
+  .ofa-tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .ofa-tab {
+    flex: 0 0 auto;
+    padding: 14px 16px;
+    border-left: 0;
+    border-bottom: 3px solid var(--line);
+    border-radius: 10px 10px 0 0;
+  }
+
+  .ofa-tab[aria-selected='true'] {
+    border-bottom-color: var(--tone);
+  }
+
+  .ofa-tab-text span {
+    display: none;
+  }
+
+  .ofa-tabpanel {
+    min-height: 0;
+  }
+
+  .ofa-guard-stage {
+    height: 440px;
+  }
+
+  .ofa-callout {
+    font-size: 13px;
+  }
+
+  .ofa-step {
+    grid-template-columns: auto 1fr;
+    gap: 8px 20px;
+  }
+
+  .ofa-step-note {
+    grid-column: 2;
+    justify-self: start;
+    white-space: normal;
+  }
+
+  .ofa-closing-shield {
+    opacity: 0.1;
   }
 }
 
@@ -525,6 +1074,7 @@
   .ofa-home *::before,
   .ofa-home *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
   }
 }
