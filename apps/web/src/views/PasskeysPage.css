@@ -1,214 +1,910 @@
+/* ==========================================================
+   UNWIND OFA — PASSKEY MANAGER
+   Complete standalone stylesheet.
+
+   No dependency on DashboardPage.css.
+   All dashboard styles used by PasskeysPage.tsx are recreated
+   and scoped to .passkeys-page.
+   ========================================================== */
+
+/* ===================== ROOT ===================== */
+
+.passkeys-page {
+  --pk-bg: #060b0c;
+  --pk-panel: #0a1213;
+  --pk-panel-2: #0e1819;
+  --pk-line: rgba(255, 255, 255, 0.08);
+  --pk-ink: #eafffb;
+  --pk-muted: #91aaa5;
+  --pk-teal: #16f5d0;
+  --pk-blue: #7aa2ff;
+  --pk-red: #ff7d8a;
+  --pk-green: #16f5d0;
+
+  position: relative;
+  isolation: isolate;
+  width: min(1240px, calc(100% - 48px));
+  min-height: 70vh;
+  margin: 0 auto;
+  padding: 48px 0 90px;
+
+  color: var(--pk-ink);
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.passkeys-page *,
+.passkeys-page *::before,
+.passkeys-page *::after {
+  box-sizing: border-box;
+}
+
+/* ===================== AMBIENT BACKGROUND ===================== */
+
+.passkeys-page::before {
+  content: "";
+  position: absolute;
+  inset: -40px -24px 0;
+  z-index: -1;
+  pointer-events: none;
+
+  background-image:
+    linear-gradient(
+      rgba(22, 245, 208, 0.035) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      90deg,
+      rgba(22, 245, 208, 0.035) 1px,
+      transparent 1px
+    );
+
+  background-size: 56px 56px;
+
+  -webkit-mask-image: radial-gradient(
+    ellipse 70% 55% at 60% 12%,
+    #000,
+    transparent 75%
+  );
+
+  mask-image: radial-gradient(
+    ellipse 70% 55% at 60% 12%,
+    #000,
+    transparent 75%
+  );
+}
+
+/* ===================== TYPOGRAPHY ===================== */
+
+.passkeys-page h1,
+.passkeys-page h2,
+.passkeys-page h3,
+.passkeys-page h4 {
+  color: var(--pk-ink);
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+.passkeys-page p {
+  line-height: 1.7;
+}
+
+.passkeys-page button,
+.passkeys-page input {
+  font: inherit;
+}
+
+.passkeys-page button {
+  cursor: pointer;
+}
+
+/* ===================== PAGE HEADER ===================== */
+
+.passkeys-page .dashboard-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 42px;
+}
+
+.passkeys-page .dashboard-header > div {
+  min-width: 0;
+}
+
+.passkeys-page .dashboard-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+
+  color: var(--pk-teal);
+
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.17em;
+}
+
+.passkeys-page .dashboard-header h1 {
+  margin: 17px 0 12px;
+
+  font-size: clamp(36px, 5vw, 60px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+.passkeys-page .dashboard-header p {
+  margin: 0;
+  max-width: 520px;
+
+  color: var(--pk-muted);
+  font-size: 14px;
+}
+
+/* ===================== SECTION ===================== */
+
+.passkeys-page .dashboard-section {
+  margin-top: 0;
+}
+
 .passkeys-page .passkeys-section {
   margin-top: 0;
 }
 
-.passkeys-loading {
+.passkeys-page .dashboard-section-heading {
+  margin-bottom: 18px;
+}
+
+.passkeys-page .dashboard-section-heading > span {
+  color: var(--pk-teal);
+
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.17em;
+}
+
+.passkeys-page .dashboard-section-heading h2 {
+  margin: 10px 0 0;
+
+  font-size: clamp(23px, 3vw, 32px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.passkeys-page .dashboard-passkey-description {
+  max-width: 690px;
+  margin: 0 0 24px;
+
+  color: var(--pk-muted);
+  font-size: 13.5px;
+  line-height: 1.8;
+}
+
+/* ===================== MAIN PASSKEY PANEL ===================== */
+
+.passkeys-page .dashboard-passkey-panel {
+  position: relative;
+  overflow: hidden;
+
+  border: 1px solid var(--pk-line);
+  border-radius: 24px;
+
+  background:
+    radial-gradient(
+      ellipse 70% 55% at 100% 0%,
+      rgba(22, 245, 208, 0.055),
+      transparent 75%
+    ),
+    linear-gradient(
+      150deg,
+      var(--pk-panel-2),
+      var(--pk-panel)
+    );
+
+  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.18);
+}
+
+/* ===================== PANEL HEADER ===================== */
+
+.passkeys-page .dashboard-passkey-panel-header {
   display: flex;
-  min-height: 180px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+
+  padding: 27px 28px;
+
+  border-bottom: 1px solid var(--pk-line);
+}
+
+.passkeys-page .dashboard-passkey-panel-header > div:first-child {
+  min-width: 0;
+}
+
+.passkeys-page .dashboard-passkey-panel-header h3 {
+  margin: 0 0 6px;
+
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.passkeys-page .dashboard-passkey-panel-header p {
+  margin: 0;
+
+  color: var(--pk-muted);
+  font-size: 12px;
+}
+
+/* ===================== ACTION BUTTONS ===================== */
+
+.passkeys-page .passkey-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.passkeys-page .dashboard-add-passkey {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+
+  min-height: 42px;
+  padding: 10px 17px;
+
+  border: 1px solid rgba(22, 245, 208, 0.25);
+  border-radius: 999px;
+
+  background: rgba(22, 245, 208, 0.09);
+  color: var(--pk-teal);
+
+  font-size: 12px;
+  font-weight: 700;
+
+  transition:
+    transform 0.2s ease,
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.passkeys-page .dashboard-add-passkey:hover:not(:disabled) {
+  transform: translateY(-2px);
+
+  border-color: var(--pk-teal);
+  background: rgba(22, 245, 208, 0.15);
+
+  box-shadow: 0 7px 25px rgba(22, 245, 208, 0.09);
+}
+
+.passkeys-page .dashboard-add-passkey:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ===================== LOADING ===================== */
+
+.passkeys-page .passkeys-loading {
+  display: flex;
+  min-height: 190px;
+
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  color: #16f5d0;
+  gap: 13px;
+
+  color: var(--pk-teal);
 }
 
-.passkeys-loading p {
+.passkeys-page .passkeys-loading p {
   margin: 0;
-  color: #91aaa5;
+
+  color: var(--pk-muted);
   font-size: 13px;
 }
 
-.passkey-name-row,
-.passkey-edit-row {
+.passkeys-page .dashboard-spin {
+  animation: pk-spin 1.2s linear infinite;
+}
+
+@keyframes pk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ===================== EMPTY STATE ===================== */
+
+.passkeys-page .dashboard-passkey-empty {
+  display: flex;
+  min-height: 250px;
+
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+
+  padding: 35px 24px;
+
+  text-align: center;
+}
+
+.passkeys-page .dashboard-passkey-empty > svg {
+  margin-bottom: 18px;
+
+  color: var(--pk-teal);
+  opacity: 0.8;
+}
+
+.passkeys-page .dashboard-passkey-empty h4 {
+  margin: 0 0 8px;
+
+  font-size: 17px;
+}
+
+.passkeys-page .dashboard-passkey-empty p {
+  max-width: 380px;
+  margin: 0;
+
+  color: var(--pk-muted);
+  font-size: 12.5px;
+}
+
+/* ===================== PASSKEY LIST ===================== */
+
+.passkeys-page .dashboard-passkey-list {
+  display: flex;
+  flex-direction: column;
+
+  padding: 8px 28px;
+}
+
+/* ===================== PASSKEY ITEM ===================== */
+
+.passkeys-page .dashboard-passkey-item {
+  position: relative;
+
+  display: flex;
+  align-items: center;
+  gap: 19px;
+
+  min-width: 0;
+  padding: 23px 0;
+
+  border-bottom: 1px solid var(--pk-line);
+
+  transition: background 0.2s ease;
+}
+
+.passkeys-page .dashboard-passkey-item:last-child {
+  border-bottom: none;
+}
+
+/* ===================== DEVICE ICON ===================== */
+
+.passkeys-page .dashboard-passkey-icon {
+  display: grid;
+  place-items: center;
+
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+
+  border: 1px solid rgba(22, 245, 208, 0.2);
+  border-radius: 15px;
+
+  background: rgba(22, 245, 208, 0.07);
+  color: var(--pk-teal);
+}
+
+/* ===================== PASSKEY DETAILS ===================== */
+
+.passkeys-page .dashboard-passkey-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.passkeys-page .dashboard-passkey-details > p {
+  margin: 5px 0 5px;
+
+  color: #a0b6b1;
+  font-size: 12px;
+}
+
+.passkeys-page .dashboard-passkey-details > span {
+  display: block;
+
+  color: #66837c;
+  font-size: 10.5px;
+  line-height: 1.6;
+
+  overflow-wrap: anywhere;
+}
+
+/* ===================== PASSKEY NAME ===================== */
+
+.passkeys-page .passkey-name-row,
+.passkeys-page .passkey-edit-row {
   display: flex;
   align-items: center;
   gap: 9px;
   margin-bottom: 5px;
 }
 
-.passkey-name-row h4 {
+.passkeys-page .passkey-name-row h4 {
+  min-width: 0;
   margin: 0;
+
+  font-size: 14px;
+  font-weight: 700;
+
+  overflow-wrap: anywhere;
 }
 
-.passkey-name-row button,
-.passkey-edit-row button {
+.passkeys-page .passkey-name-row button,
+.passkeys-page .passkey-edit-row button {
   display: grid;
+  place-items: center;
+
   width: 29px;
   height: 29px;
   flex-shrink: 0;
-  place-items: center;
+
   border: 1px solid #29423e;
   border-radius: 7px;
+
   background: #101b19;
-  color: #91aaa5;
-  cursor: pointer;
-}
+  color: var(--pk-muted);
 
-.passkey-name-row button:hover,
-.passkey-edit-row button:hover:not(:disabled) {
-  border-color: #16f5d0;
-  color: #16f5d0;
-}
-
-.passkey-edit-row input {
-  width: min(260px, 100%);
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid #27675a;
-  border-radius: 7px;
-  outline: none;
-  background: #07100e;
-  color: #eafffa;
-  font: inherit;
-  font-size: 13px;
-}
-
-.passkey-edit-row input:focus {
-  border-color: #16f5d0;
-}
-
-.passkey-edit-row button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.passkey-status-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.passkey-transport {
-  color: #6f9189;
-  font-size: 10px;
-}
-
-.passkey-revoke-button {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  place-items: center;
-  border: 1px solid #513238;
-  border-radius: 9px;
-  background: #211416;
-  color: #ff9da8;
   cursor: pointer;
   transition: 0.2s ease;
 }
 
-.passkey-revoke-button:hover:not(:disabled) {
-  border-color: #ff7d8a;
-  background: #351b20;
+.passkeys-page .passkey-name-row button:hover,
+.passkeys-page .passkey-edit-row button:hover:not(:disabled) {
+  border-color: var(--pk-teal);
+  color: var(--pk-teal);
 }
 
-.passkey-revoke-button:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+/* ===================== EDIT INPUT ===================== */
+
+.passkeys-page .passkey-edit-row input {
+  width: min(260px, 100%);
+  min-width: 0;
+
+  padding: 8px 10px;
+
+  border: 1px solid #27675a;
+  border-radius: 7px;
+  outline: none;
+
+  background: #07100e;
+  color: var(--pk-ink);
+
+  font-size: 13px;
 }
 
-.passkeys-security-note {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: 28px;
-  padding: 21px;
-  border: 1px solid #21413b;
-  border-radius: 14px;
-  background: linear-gradient(120deg, #10231f, #0a1211);
+.passkeys-page .passkey-edit-row input:focus {
+  border-color: var(--pk-teal);
 }
 
-.passkeys-security-note > div {
-  display: grid;
-  width: 43px;
-  height: 43px;
-  flex-shrink: 0;
-  place-items: center;
-  border: 1px solid #24564b;
-  border-radius: 11px;
-  background: #112b25;
-  color: #16f5d0;
-}
-
-.passkeys-security-note section {
-  flex: 1;
-}
-
-.passkeys-security-note h3 {
-  margin: 0 0 6px;
-  color: #eafffa;
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: 14px;
-}
-
-.passkeys-security-note p {
-  margin: 0;
-  color: #91aaa5;
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.passkeys-note-key {
-  flex-shrink: 0;
-  color: #16c9aa;
-}
-
-@media (max-width: 600px) {
-  .passkeys-security-note {
-    align-items: flex-start;
-    padding: 17px;
-  }
-
-  .passkeys-note-key {
-    display: none;
-  }
-
-  .dashboard-passkey-item {
-    align-items: flex-start;
-  }
-
-  .passkey-revoke-button {
-    width: 34px;
-    height: 34px;
-  }
-
-  .passkey-edit-row {
-    flex-wrap: wrap;
-  }
-}
-
-/* Passkey manager interaction states */
-
-.passkey-name-row button:focus-visible,
-.passkey-edit-row button:focus-visible,
-.passkey-revoke-button:focus-visible,
-.passkey-edit-row input:focus-visible {
-  outline: 2px solid #16f5d0;
-  outline-offset: 3px;
-}
-
-.passkey-name-row button:disabled,
-.passkey-edit-row button:disabled {
+.passkeys-page .passkey-edit-row button:disabled,
+.passkeys-page .passkey-name-row button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.passkey-revoke-button:active:not(:disabled) {
+/* ===================== STATUS ===================== */
+
+.passkeys-page .passkey-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  margin-top: 9px;
+}
+
+.passkeys-page .dashboard-passkey-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  padding: 5px 10px;
+
+  border: 1px solid rgba(22, 245, 208, 0.17);
+  border-radius: 999px;
+
+  background: rgba(22, 245, 208, 0.07);
+  color: var(--pk-teal);
+
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.passkeys-page .dashboard-passkey-active > span {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+
+  border-radius: 50%;
+
+  background: var(--pk-teal);
+  box-shadow: 0 0 9px rgba(22, 245, 208, 0.7);
+}
+
+.passkeys-page .passkey-transport {
+  color: #6f9189;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+/* ===================== REVOKE ===================== */
+
+.passkeys-page .passkey-revoke-button {
+  display: grid;
+  place-items: center;
+
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+
+  border: 1px solid #513238;
+  border-radius: 9px;
+
+  background: #211416;
+  color: #ff9da8;
+
+  cursor: pointer;
+
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+.passkeys-page .passkey-revoke-button:hover:not(:disabled) {
+  border-color: var(--pk-red);
+  background: #351b20;
+}
+
+.passkeys-page .passkey-revoke-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.passkeys-page .passkey-revoke-button:active:not(:disabled) {
   transform: scale(0.96);
 }
 
-.passkey-name-row h4 {
+/* ===================== REFRESH ===================== */
+
+.passkeys-page .dashboard-refresh-passkeys {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  margin: 8px 28px 23px;
+  padding: 9px 13px;
+
+  border: 1px solid var(--pk-line);
+  border-radius: 9px;
+
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--pk-muted);
+
+  font-size: 11px;
+  font-weight: 600;
+
+  transition: 0.2s ease;
+}
+
+.passkeys-page .dashboard-refresh-passkeys:hover:not(:disabled) {
+  border-color: rgba(22, 245, 208, 0.35);
+  background: rgba(22, 245, 208, 0.06);
+  color: var(--pk-teal);
+}
+
+.passkeys-page .dashboard-refresh-passkeys:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ===================== ALERT MESSAGES ===================== */
+
+.passkeys-page .dashboard-passkey-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  margin-top: 18px;
+  padding: 15px 18px;
+
+  border: 1px solid;
+  border-radius: 12px;
+
+  font-size: 12.5px;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
-.passkey-transport {
-  overflow-wrap: anywhere;
+.passkeys-page .dashboard-passkey-alert.success {
+  border-color: rgba(22, 245, 208, 0.25);
+  background: rgba(22, 245, 208, 0.07);
+  color: var(--pk-teal);
 }
+
+.passkeys-page .dashboard-passkey-alert.error {
+  border-color: rgba(255, 125, 138, 0.25);
+  background: rgba(255, 125, 138, 0.07);
+  color: #ff9da8;
+}
+
+/* ===================== SECURITY NOTE ===================== */
+
+.passkeys-page .passkeys-security-note {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  margin-top: 28px;
+  padding: 21px;
+
+  border: 1px solid #21413b;
+  border-radius: 14px;
+
+  background: linear-gradient(
+    120deg,
+    #10231f,
+    #0a1211
+  );
+}
+
+.passkeys-page .passkeys-security-note > div {
+  display: grid;
+  place-items: center;
+
+  width: 43px;
+  height: 43px;
+  flex-shrink: 0;
+
+  border: 1px solid #24564b;
+  border-radius: 11px;
+
+  background: #112b25;
+  color: var(--pk-teal);
+}
+
+.passkeys-page .passkeys-security-note section {
+  flex: 1;
+  min-width: 0;
+}
+
+.passkeys-page .passkeys-security-note h3 {
+  margin: 0 0 6px;
+
+  color: var(--pk-ink);
+  font-size: 14px;
+}
+
+.passkeys-page .passkeys-security-note p {
+  margin: 0;
+
+  color: var(--pk-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.passkeys-page .passkeys-note-key {
+  flex-shrink: 0;
+  color: #16c9aa;
+}
+
+/* ===================== FOCUS ACCESSIBILITY ===================== */
+
+.passkeys-page .dashboard-add-passkey:focus-visible,
+.passkeys-page .dashboard-refresh-passkeys:focus-visible,
+.passkeys-page .passkey-name-row button:focus-visible,
+.passkeys-page .passkey-edit-row button:focus-visible,
+.passkeys-page .passkey-revoke-button:focus-visible,
+.passkeys-page .passkey-edit-row input:focus-visible {
+  outline: 2px solid var(--pk-teal);
+  outline-offset: 3px;
+}
+
+/* ===================== TABLET ===================== */
+
+@media (max-width: 960px) {
+  .passkeys-page {
+    width: min(100% - 40px, 1240px);
+  }
+
+  .passkeys-page .dashboard-passkey-panel-header {
+    padding: 23px;
+  }
+
+  .passkeys-page .dashboard-passkey-list {
+    padding-right: 23px;
+    padding-left: 23px;
+  }
+}
+
+/* ===================== MOBILE ===================== */
+
+@media (max-width: 760px) {
+  .passkeys-page {
+    width: min(100% - 32px, 1240px);
+    padding-top: 78px;
+    padding-bottom: 64px;
+  }
+
+  .passkeys-page .dashboard-header {
+    margin-bottom: 32px;
+  }
+
+  .passkeys-page .dashboard-header h1 {
+    font-size: clamp(35px, 9vw, 48px);
+  }
+
+  .passkeys-page .dashboard-passkey-panel {
+    border-radius: 19px;
+  }
+
+  .passkeys-page .dashboard-passkey-panel-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 17px;
+  }
+
+  .passkeys-page .passkey-actions {
+    width: 100%;
+  }
+
+  .passkeys-page .dashboard-add-passkey {
+    flex: 1;
+  }
+
+  .passkeys-page .dashboard-passkey-item {
+    align-items: flex-start;
+    gap: 13px;
+  }
+
+  .passkeys-page .dashboard-passkey-icon {
+    width: 43px;
+    height: 43px;
+    border-radius: 12px;
+  }
+
+  .passkeys-page .dashboard-passkey-icon svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .passkeys-page .passkey-revoke-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .passkeys-page .passkeys-security-note {
+    align-items: flex-start;
+    padding: 17px;
+  }
+
+  .passkeys-page .passkeys-note-key {
+    display: none;
+  }
+
+  .passkeys-page .passkey-edit-row {
+    flex-wrap: wrap;
+  }
+
+  .passkeys-page .dashboard-passkey-details {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ===================== SMALL MOBILE ===================== */
+
+@media (max-width: 520px) {
+  .passkeys-page {
+    width: calc(100% - 28px);
+  }
+
+  .passkeys-page .dashboard-section-heading h2 {
+    font-size: 24px;
+  }
+
+  .passkeys-page .dashboard-passkey-panel-header {
+    padding: 19px;
+  }
+
+  .passkeys-page .dashboard-passkey-list {
+    padding-right: 17px;
+    padding-left: 17px;
+  }
+
+  .passkeys-page .passkey-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .passkeys-page .dashboard-add-passkey {
+    width: 100%;
+    flex: none;
+  }
+
+  .passkeys-page .dashboard-passkey-item {
+    gap: 10px;
+    padding: 19px 0;
+  }
+
+  .passkeys-page .dashboard-passkey-details > p {
+    font-size: 11px;
+  }
+
+  .passkeys-page .dashboard-passkey-details > span {
+    font-size: 10px;
+  }
+
+  .passkeys-page .passkey-status-row {
+    gap: 8px;
+  }
+
+  .passkeys-page .dashboard-refresh-passkeys {
+    margin-left: 17px;
+  }
+
+  .passkeys-page .passkeys-security-note {
+    gap: 12px;
+    padding: 15px;
+  }
+
+  .passkeys-page .passkeys-security-note > div {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+/* ===================== EXTRA SMALL MOBILE ===================== */
+
+@media (max-width: 380px) {
+  .passkeys-page .dashboard-header h1 {
+    font-size: 34px;
+  }
+
+  .passkeys-page .dashboard-passkey-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .passkeys-page .dashboard-passkey-item {
+    gap: 8px;
+  }
+
+  .passkeys-page .passkey-revoke-button {
+    width: 31px;
+    height: 31px;
+  }
+
+  .passkeys-page .dashboard-passkey-details > span {
+    font-size: 9px;
+  }
+}
+
+/* ===================== REDUCED MOTION ===================== */
 
 @media (prefers-reduced-motion: reduce) {
-  .passkey-revoke-button {
-    transition: none;
+  .passkeys-page *,
+  .passkeys-page *::before,
+  .passkeys-page *::after {
+    animation: none !important;
+    scroll-behavior: auto !important;
+    transition: none !important;
   }
 }

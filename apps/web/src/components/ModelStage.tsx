@@ -10,6 +10,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+// Added for ModelViewer (bottom of this file)
+import { useState, type ReactNode } from 'react';
 
 /* ------------------------------------------------------------------ */
 /*  Per-model tuning                                                   */
@@ -877,4 +879,294 @@ export default function ModelStage({
   }, [src, variant, background, alt, lazy]);
 
   return <div ref={hostRef} className="ofa-stage-canvas" />;
+}
+
+/* ================================================================== */
+/*  ModelViewer — lightweight viewer for the dashboard GLBs            */
+/*  (transparent background, plays every baked animation, pointer      */
+/*  parallax). Added below; everything above is the original           */
+/*  ModelStage, unchanged.                                             */
+/*                                                                     */
+/*  Usage:  import ModelStage, { ModelViewer } from './ModelStage';    */
+/* ================================================================== */
+
+type ViewerVec3 = [number, number, number];
+
+export interface ModelViewerProps {
+  /** Public URL of the .glb, e.g. "/models/u_ofa_tablet.glb" */
+  src: string;
+  /** Accessible description of the 3D scene */
+  label: string;
+  /** Base rotation of the model in DEGREES [x, y, z] */
+  rotation?: ViewerVec3;
+  /** >1 = closer / bigger, <1 = further / smaller */
+  zoom?: number;
+  /** How far the model leans toward the pointer (radians) */
+  tilt?: number;
+  /** Extra continuous spin around Y in radians/second (0 = none) */
+  spin?: number;
+  /** Tone-mapping exposure (brightness) */
+  exposure?: number;
+  /** Colour of the rim light */
+  rim?: number;
+  className?: string;
+  /** Shown if WebGL is unavailable or the model fails to load */
+  fallback?: ReactNode;
+}
+
+type ViewerStatus = 'loading' | 'ready' | 'error';
+
+const viewerRad = (deg: number) => (deg * Math.PI) / 180;
+
+function disposeViewerTree(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+
+    mesh.geometry?.dispose();
+
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+    materials.forEach((material) => {
+      if (!material) return;
+      Object.values(material).forEach((value) => {
+        if (value && (value as THREE.Texture).isTexture) {
+          (value as THREE.Texture).dispose();
+        }
+      });
+      material.dispose();
+    });
+  });
+}
+
+export function ModelViewer({
+  src,
+  label,
+  rotation = [0, 0, 0],
+  zoom = 1,
+  tilt = 0.35,
+  spin = 0,
+  exposure = 1.15,
+  rim = 0x16f5d0,
+  className = '',
+  fallback = null,
+}: ModelViewerProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [status, setStatus] = useState<ViewerStatus>('loading');
+
+  const [rx, ry, rz] = rotation;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    let renderer: THREE.WebGLRenderer;
+
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setStatus('error');
+      return;
+    }
+
+    setStatus('loading');
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = exposure;
+    renderer.domElement.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;display:block;';
+    host.appendChild(renderer.domElement);
+
+    /* ---------- scene, light, camera ---------- */
+    const scene = new THREE.Scene();
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTexture;
+
+    const key = new THREE.DirectionalLight(0xffffff, 1.3);
+    key.position.set(3, 4, 5);
+    const rimLight = new THREE.DirectionalLight(rim, 2.4);
+    rimLight.position.set(-4, 2, -3);
+    scene.add(key, rimLight);
+
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+
+    const tiltGroup = new THREE.Group(); // pointer parallax
+    const pivot = new THREE.Group(); // base rotation + optional spin
+    tiltGroup.add(pivot);
+    scene.add(tiltGroup);
+
+    pivot.rotation.set(viewerRad(rx), viewerRad(ry), viewerRad(rz));
+
+    /* ---------- sizing ---------- */
+    const fit = () => {
+      const width = Math.max(host.clientWidth, 1);
+      const height = Math.max(host.clientHeight, 1);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+
+      // The model is normalised to a bounding-sphere radius of 1, so we only
+      // need a distance that fits that sphere in the tighter of the two FOVs.
+      const fovV = viewerRad(camera.fov);
+      const fovH = 2 * Math.atan(Math.tan(fovV / 2) * camera.aspect);
+      const distance = 1 / Math.sin(Math.min(fovV, fovH) / 2) / zoom;
+
+      camera.position.set(0, 0, distance);
+      camera.updateProjectionMatrix();
+    };
+
+    fit();
+
+    /* ---------- loading ---------- */
+    let disposed = false;
+    let mixer: THREE.AnimationMixer | undefined;
+    let loadedModel: THREE.Object3D | undefined;
+
+    new GLTFLoader().load(
+      src,
+      (gltf) => {
+        if (disposed) {
+          disposeViewerTree(gltf.scene);
+          return;
+        }
+
+        const model = gltf.scene;
+        loadedModel = model;
+
+        // Centre on the bounding sphere and normalise its radius to 1
+        const sphere = new THREE.Box3()
+          .setFromObject(model)
+          .getBoundingSphere(new THREE.Sphere());
+
+        model.position.sub(sphere.center);
+        pivot.scale.setScalar(1 / Math.max(sphere.radius, 1e-6));
+        pivot.add(model);
+
+        // Play every animation baked into the file (spinning rings, scan
+        // beams, status LEDs, activity bars...)
+        if (gltf.animations.length) {
+          mixer = new THREE.AnimationMixer(model);
+          gltf.animations.forEach((clip) => mixer!.clipAction(clip).play());
+          if (reducedMotion) mixer.setTime(1.2);
+        }
+
+        setStatus('ready');
+        renderer.render(scene, camera);
+      },
+      undefined,
+      (error) => {
+        console.error(`Unable to load 3D model ${src}:`, error);
+        if (!disposed) setStatus('error');
+      },
+    );
+
+    /* ---------- pointer parallax ---------- */
+    const target = { x: 0, y: 0 };
+
+    const onPointerMove = (event: PointerEvent) => {
+      const nx = (event.clientX / window.innerWidth) * 2 - 1;
+      const ny = (event.clientY / window.innerHeight) * 2 - 1;
+      target.y = THREE.MathUtils.clamp(nx, -1, 1) * tilt;
+      target.x = THREE.MathUtils.clamp(ny, -1, 1) * tilt * 0.6;
+    };
+
+    if (!reducedMotion) {
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+    }
+
+    /* ---------- render loop (paused when off-screen / tab hidden) ---------- */
+    const clock = new THREE.Clock();
+    let frameId = 0;
+    let running = false;
+    let visible = true;
+
+    const tick = () => {
+      frameId = requestAnimationFrame(tick);
+
+      const delta = Math.min(clock.getDelta(), 0.05);
+      mixer?.update(delta);
+
+      if (spin) pivot.rotation.y += spin * delta;
+
+      tiltGroup.rotation.x += (target.x - tiltGroup.rotation.x) * 0.06;
+      tiltGroup.rotation.y += (target.y - tiltGroup.rotation.y) * 0.06;
+
+      renderer.render(scene, camera);
+    };
+
+    const start = () => {
+      if (reducedMotion || running || !visible || document.hidden) return;
+      running = true;
+      clock.getDelta();
+      frameId = requestAnimationFrame(tick);
+    };
+
+    const stop = () => {
+      running = false;
+      cancelAnimationFrame(frameId);
+    };
+
+    const intersection = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) start();
+      else stop();
+    });
+    intersection.observe(host);
+
+    const onVisibility = () => (document.hidden ? stop() : start());
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const resizeObserver = new ResizeObserver(() => {
+      fit();
+      if (!running) renderer.render(scene, camera);
+    });
+    resizeObserver.observe(host);
+
+    start();
+
+    /* ---------- cleanup ---------- */
+    return () => {
+      disposed = true;
+      stop();
+      intersection.disconnect();
+      resizeObserver.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointermove', onPointerMove);
+
+      mixer?.stopAllAction();
+      if (loadedModel) disposeViewerTree(loadedModel);
+
+      envTexture.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+    };
+  }, [src, rx, ry, rz, zoom, tilt, spin, exposure, rim]);
+
+  return (
+    <div
+      ref={hostRef}
+      className={`ud-model ${className}`}
+      data-status={status}
+      role="img"
+      aria-label={label}
+      style={{ position: 'relative', width: '100%', height: '100%' }}
+    >
+      {status !== 'ready' && (
+        <div className="ud-model-status" aria-hidden="true">
+          {status === 'error' ? fallback : <span className="ud-model-pulse" />}
+        </div>
+      )}
+    </div>
+  );
 }

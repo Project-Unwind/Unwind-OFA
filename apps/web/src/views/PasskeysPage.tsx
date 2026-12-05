@@ -20,7 +20,6 @@ import {
   ShieldCheck as TestIcon,
 } from 'lucide-react';
 
-import './DashboardPage.css';
 import './PasskeysPage.css';
 
 interface Passkey {
