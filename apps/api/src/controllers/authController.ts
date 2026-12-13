@@ -97,6 +97,16 @@ const vaultPrfTestVerifySchema = z.object({
   response: z.record(z.string(), z.unknown()),
 });
 
+const vaultAccessOptionsSchema = z.object({
+  scope: z.enum(['vault_create', 'vault_write']),
+});
+
+const vaultAccessVerifySchema = z.object({
+  challengeId: z.string().uuid(),
+  scope: z.enum(['vault_create', 'vault_write']),
+  response: z.record(z.string(), z.unknown()),
+});
+
 const emailChangeRequestSchema = z.object({
   newEmail: z
     .string()
@@ -4957,6 +4967,399 @@ async function verifyVaultPrfTest(req: Request, res: Response) {
   }
 }
 
+async function vaultAccessOptions(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  const parsed = vaultAccessOptionsSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid Vault authorization request.',
+    });
+  }
+
+  const { scope } = parsed.data;
+
+  try {
+    const { data: user, error: userError } = await supabase
+      .from('ofa_users')
+      .select(
+        'id, registration_completed_at, disabled_at, email_verified_at, emergency_locked_at'
+      )
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (
+      userError ||
+      !user ||
+      !user.registration_completed_at ||
+      user.disabled_at ||
+      !user.email_verified_at ||
+      user.emergency_locked_at
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account cannot access the Vault.',
+      });
+    }
+
+    const {
+      data: credentials,
+      error: credentialsError,
+    } = await supabase
+      .from('ofa_passkey_credentials')
+      .select('credential_id, transports')
+      .eq('user_id', userId);
+
+    if (credentialsError) {
+      logSupabaseError(
+        'Vault access credential lookup failed:',
+        credentialsError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve your registered passkeys.',
+      });
+    }
+
+    if (!credentials?.length) {
+      return res.status(400).json({
+        success: false,
+        message: 'No registered passkey is available.',
+      });
+    }
+
+    const options = await generateAuthenticationOptions({
+      rpID: webauthnConfig.rpID,
+      userVerification: 'required',
+      timeout: 60000,
+      allowCredentials: credentials.map((credential) => ({
+        id: credential.credential_id,
+        transports: credential.transports || [],
+      })),
+    });
+
+    const expiresAt = new Date(
+      Date.now() + 5 * 60 * 1000
+    ).toISOString();
+
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .insert({
+        challenge: options.challenge,
+        user_id: userId,
+        ceremony: 'vault_access',
+        vault_scope: scope,
+        expires_at: expiresAt,
+      })
+      .select('id')
+      .single();
+
+    if (challengeError || !challengeRecord) {
+      logSupabaseError(
+        'Vault access challenge creation failed:',
+        challengeError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to start Vault passkey authorization.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      challengeId: challengeRecord.id,
+      options,
+    });
+  } catch (error) {
+    console.error(
+      'Vault access options error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to generate Vault passkey options.',
+    });
+  }
+}
+
+async function verifyVaultAccess(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  const userId = req.authUserId;
+
+  if (!userId) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication is required.',
+    });
+  }
+
+  const parsed = vaultAccessVerifySchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid Vault passkey verification request.',
+    });
+  }
+
+  const { challengeId, scope, response } = parsed.data;
+
+  try {
+    // Retrieve a challenge bound to this account and requested scope.
+    const {
+      data: challengeRecord,
+      error: challengeError,
+    } = await supabase
+      .from('ofa_auth_challenges')
+      .select(
+        'id, challenge, user_id, ceremony, vault_scope, expires_at, consumed_at'
+      )
+      .eq('id', challengeId)
+      .eq('user_id', userId)
+      .eq('ceremony', 'vault_access')
+      .eq('vault_scope', scope)
+      .maybeSingle();
+
+    if (
+      challengeError ||
+      !challengeRecord ||
+      challengeRecord.consumed_at ||
+      new Date(challengeRecord.expires_at).getTime() <= Date.now()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vault authorization challenge is invalid or expired.',
+      });
+    }
+
+    const credentialId =
+      typeof response.id === 'string'
+        ? response.id
+        : typeof response.rawId === 'string'
+          ? response.rawId
+          : null;
+
+    if (!credentialId) {
+      return res.status(400).json({
+        success: false,
+        message: 'No passkey credential was provided.',
+      });
+    }
+
+    const {
+      data: storedCredential,
+      error: credentialError,
+    } = await supabase
+      .from('ofa_passkey_credentials')
+      .select(
+        'credential_id, user_id, public_key, counter, transports'
+      )
+      .eq('credential_id', credentialId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (credentialError || !storedCredential) {
+      return res.status(401).json({
+        success: false,
+        message: 'This passkey is not registered to your account.',
+      });
+    }
+
+    const storedCounter = Number(storedCredential.counter);
+
+    if (!Number.isSafeInteger(storedCounter) || storedCounter < 0) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid stored authenticator counter.',
+      });
+    }
+
+    // Validate the optional WebAuthn user handle.
+    const suppliedUserHandle = response.userHandle;
+
+    if (
+      suppliedUserHandle !== undefined &&
+      suppliedUserHandle !== null &&
+      suppliedUserHandle !== ''
+    ) {
+      if (
+        typeof suppliedUserHandle !== 'string' ||
+        !/^[A-Za-z0-9_-]+$/.test(suppliedUserHandle)
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid passkey account handle.',
+        });
+      }
+
+      const decodedUserHandle = Buffer.from(
+        suppliedUserHandle,
+        'base64url'
+      );
+
+      if (
+        decodedUserHandle.toString('base64url') !== suppliedUserHandle
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Invalid passkey account handle.',
+        });
+      }
+
+      const expectedUserHandle = Buffer.from(
+        userId.replace(/-/g, ''),
+        'hex'
+      );
+
+      if (
+        decodedUserHandle.length !== expectedUserHandle.length ||
+        !decodedUserHandle.equals(expectedUserHandle)
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: 'Passkey account verification failed.',
+        });
+      }
+    }
+
+    let verification;
+
+    try {
+      verification = await verifyAuthenticationResponse({
+        response: response as unknown as AuthenticationResponseJSON,
+        expectedChallenge: challengeRecord.challenge,
+        expectedOrigin: webauthnConfig.expectedOrigin,
+        expectedRPID: webauthnConfig.rpID,
+        credential: {
+          id: storedCredential.credential_id,
+          publicKey: Buffer.from(
+            storedCredential.public_key,
+            'base64url'
+          ),
+          counter: storedCounter,
+          transports: storedCredential.transports || [],
+        },
+        requireUserVerification: true,
+      });
+    } catch (verificationError) {
+      console.warn(
+        'Vault access passkey verification rejected:',
+        getErrorMessage(verificationError)
+      );
+
+      return res.status(401).json({
+        success: false,
+        message: 'Passkey verification failed. Please try again.',
+      });
+    }
+
+    if (
+      !verification.verified ||
+      !verification.authenticationInfo ||
+      !verification.authenticationInfo.userVerified
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Passkey authentication was unsuccessful.',
+      });
+    }
+
+    const newCounter = verification.authenticationInfo.newCounter;
+
+    if (!Number.isSafeInteger(newCounter) || newCounter < 0) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid authenticator counter.',
+      });
+    }
+
+    // Generate a one-time token. Only its hash is stored server-side.
+    const authorizationToken = randomBytes(32).toString('base64url');
+
+    const tokenHash = createHash('sha256')
+      .update(authorizationToken)
+      .digest('hex');
+
+    // Atomically consume the challenge, update the counter,
+    // and create the scoped authorization grant.
+    const {
+      data: completionResult,
+      error: completionError,
+    } = await supabase.rpc('complete_ofa_vault_access', {
+      p_challenge_id: challengeId,
+      p_user_id: userId,
+      p_credential_id: storedCredential.credential_id,
+      p_new_counter: newCounter,
+      p_token_hash: tokenHash,
+      p_scope: scope,
+    });
+
+    if (completionError) {
+      logSupabaseError(
+        'Vault access completion RPC failed:',
+        completionError
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to complete Vault passkey authorization.',
+      });
+    }
+
+    const result = completionResult as {
+      status?: string;
+      expires_at?: string;
+    } | null;
+
+    if (
+      result?.status !== 'authorized' ||
+      typeof result.expires_at !== 'string'
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Vault passkey authorization was unsuccessful.',
+        code: result?.status || 'AUTHORIZATION_FAILED',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      authorizationToken,
+      credentialId: storedCredential.credential_id,
+      scope,
+      expiresAt: result.expires_at,
+    });
+  } catch (error) {
+    console.error(
+      'Vault access verification error:',
+      getErrorMessage(error)
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: 'An unexpected Vault authorization error occurred.',
+    });
+  }
+}
+
 async function requestEmailChange(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'no-store');
 
@@ -5410,6 +5813,8 @@ export {
   verifyEmailChange,
   vaultPrfTestOptions,
   verifyVaultPrfTest,
+  vaultAccessOptions,
+  verifyVaultAccess,
   accountDeletionPasskeyOptions,
   verifyAccountDeletionPasskey,
   deleteAccount,

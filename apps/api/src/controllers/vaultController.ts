@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { supabase } from '../config/supabase';
@@ -109,6 +110,12 @@ const keyEnvelopeSchema = z.discriminatedUnion('version', [
 
 const createVaultSchema = z.object({
   keyEnvelope: keyEnvelopeSchema,
+  authorizationToken: z.string()
+    .regex(/^[A-Za-z0-9_-]{43}$/),
+  credentialId: z.string()
+    .min(1)
+    .max(1024)
+    .regex(base64UrlPattern),
 }).strict();
 
 const encryptedVaultRecordSchema = z.object({
@@ -126,6 +133,12 @@ const encryptedVaultRecordSchema = z.object({
 const createVaultRecordSchema = z.object({
   id: z.string().uuid(),
   encryptedRecord: encryptedVaultRecordSchema,
+  authorizationToken: z.string()
+    .regex(/^[A-Za-z0-9_-]{43}$/),
+  credentialId: z.string()
+    .min(1)
+    .max(1024)
+    .regex(base64UrlPattern),
 }).strict();
 
 function getAuthenticatedUserId(
@@ -144,6 +157,83 @@ function getAuthenticatedUserId(
   }
 
   return userId;
+}
+
+async function consumeVaultAuthorization(
+  req: Request,
+  res: Response,
+  userId: string,
+  scope: 'vault_create' | 'vault_write'
+): Promise<boolean> {
+  const parsed = z.object({
+    authorizationToken: z.string()
+      .regex(/^[A-Za-z0-9_-]{43}$/),
+    credentialId: z.string()
+      .min(1)
+      .max(1024)
+      .regex(base64UrlPattern),
+  }).strict().safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      message: 'Valid Vault passkey authorization is required.',
+    });
+
+    return false;
+  }
+
+  const { authorizationToken, credentialId } = parsed.data;
+
+  const tokenHash = createHash('sha256')
+    .update(authorizationToken)
+    .digest('hex');
+
+  try {
+    const { data, error } = await supabase.rpc(
+      'consume_ofa_vault_authorization',
+      {
+        p_token_hash: tokenHash,
+        p_user_id: userId,
+        p_credential_id: credentialId,
+        p_scope: scope,
+      }
+    );
+
+    if (error) {
+      console.error('Vault authorization consumption failed:', {
+        message: error.message,
+        code: error.code,
+      });
+
+      res.status(503).json({
+        success: false,
+        message: 'Unable to verify Vault authorization right now.',
+      });
+
+      return false;
+    }
+
+    if (data !== true) {
+      res.status(403).json({
+        success: false,
+        message: 'Vault authorization is invalid, expired, or already used.',
+      });
+
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.error('Vault authorization error:', error);
+
+    res.status(503).json({
+      success: false,
+      message: 'Unable to verify Vault authorization right now.',
+    });
+
+    return false;
+  }
 }
 
 function hasValidAccountContext(
@@ -204,12 +294,21 @@ export async function createVault(
   if (!userId) return;
 
   const keyEnvelope = getValidatedEnvelope(
-  req,
-  res,
-  userId
-);
+    req,
+    res,
+    userId
+  );
 
   if (!keyEnvelope) return;
+
+  const authorized = await consumeVaultAuthorization(
+    req,
+    res,
+    userId,
+    'vault_create'
+  );
+
+  if (!authorized) return;
 
   try {
     const { data, error } = await supabase
@@ -359,13 +458,22 @@ export async function createVaultRecord(
   if (!result.success) {
     res.status(400).json({
       success: false,
-      message: 'Invalid encrypted vault record.',
+      message: 'Invalid encrypted vault record or authorization.',
     });
 
     return;
   }
 
   const { id, encryptedRecord } = result.data;
+
+  const authorized = await consumeVaultAuthorization(
+    req,
+    res,
+    userId,
+    'vault_write'
+  );
+
+  if (!authorized) return;
 
   try {
     const { data, error } = await supabase

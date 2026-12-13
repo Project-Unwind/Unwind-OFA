@@ -40,6 +40,8 @@ import {
   verifyEmailChange,
   vaultPrfTestOptions,
   verifyVaultPrfTest,
+    vaultAccessOptions,
+  verifyVaultAccess,
   accountDeletionPasskeyOptions,
   verifyAccountDeletionPasskey,
   deleteAccount,
