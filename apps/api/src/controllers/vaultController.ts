@@ -11,6 +11,14 @@ import { supabase } from '../config/supabase';
 
 const base64UrlPattern = /^[A-Za-z0-9_-]+$/;
 
+const authorizationTokenSchema = z.string()
+  .regex(/^[A-Za-z0-9_-]{43}$/);
+
+const credentialIdSchema = z.string()
+  .min(1)
+  .max(1024)
+  .regex(base64UrlPattern);
+
 /**
  * V1 envelope: retained for backward compatibility.
  */
@@ -44,10 +52,7 @@ const keyEnvelopeV1Schema = z.object({
  * V2: one independent key wrap per registered passkey.
  */
 const vaultPasskeyWrapV2Schema = z.object({
-  credentialId: z.string()
-    .min(1)
-    .max(1024)
-    .regex(base64UrlPattern),
+  credentialId: credentialIdSchema,
 
   kdf: z.object({
     algorithm: z.literal('HKDF-SHA-256'),
@@ -55,8 +60,8 @@ const vaultPasskeyWrapV2Schema = z.object({
       .regex(base64UrlPattern)
       .length(43),
     info: z.string()
-  .min(1)
-  .max(1400),
+      .min(1)
+      .max(1400),
   }).strict(),
 
   wrapping: z.object({
@@ -73,7 +78,6 @@ const vaultPasskeyWrapV2Schema = z.object({
 /**
  * V2 envelope with strict context and duplicate validation.
  */
-
 const keyEnvelopeV2Schema = z.object({
   version: z.literal(2),
 
@@ -110,12 +114,8 @@ const keyEnvelopeSchema = z.discriminatedUnion('version', [
 
 const createVaultSchema = z.object({
   keyEnvelope: keyEnvelopeSchema,
-  authorizationToken: z.string()
-    .regex(/^[A-Za-z0-9_-]{43}$/),
-  credentialId: z.string()
-    .min(1)
-    .max(1024)
-    .regex(base64UrlPattern),
+  authorizationToken: authorizationTokenSchema,
+  credentialId: credentialIdSchema,
 }).strict();
 
 const encryptedVaultRecordSchema = z.object({
@@ -133,14 +133,13 @@ const encryptedVaultRecordSchema = z.object({
 const createVaultRecordSchema = z.object({
   id: z.string().uuid(),
   encryptedRecord: encryptedVaultRecordSchema,
-  authorizationToken: z.string()
-    .regex(/^[A-Za-z0-9_-]{43}$/),
-  credentialId: z.string()
-    .min(1)
-    .max(1024)
-    .regex(base64UrlPattern),
+  authorizationToken: authorizationTokenSchema,
+  credentialId: credentialIdSchema,
 }).strict();
 
+/**
+ * Authenticate requests using the existing OFA session.
+ */
 function getAuthenticatedUserId(
   req: Request,
   res: Response
@@ -159,83 +158,20 @@ function getAuthenticatedUserId(
   return userId;
 }
 
-async function consumeVaultAuthorization(
-  req: Request,
-  res: Response,
-  userId: string,
-  scope: 'vault_create' | 'vault_write'
-): Promise<boolean> {
-  const parsed = z.object({
-    authorizationToken: z.string()
-      .regex(/^[A-Za-z0-9_-]{43}$/),
-    credentialId: z.string()
-      .min(1)
-      .max(1024)
-      .regex(base64UrlPattern),
-  }).strict().safeParse(req.body);
-
-  if (!parsed.success) {
-    res.status(400).json({
-      success: false,
-      message: 'Valid Vault passkey authorization is required.',
-    });
-
-    return false;
-  }
-
-  const { authorizationToken, credentialId } = parsed.data;
-
-  const tokenHash = createHash('sha256')
-    .update(authorizationToken)
+/**
+ * Hash the one-time authorization token.
+ *
+ * The raw token is never sent to the database.
+ */
+function hashVaultAuthorizationToken(token: string): string {
+  return createHash('sha256')
+    .update(token)
     .digest('hex');
-
-  try {
-    const { data, error } = await supabase.rpc(
-      'consume_ofa_vault_authorization',
-      {
-        p_token_hash: tokenHash,
-        p_user_id: userId,
-        p_credential_id: credentialId,
-        p_scope: scope,
-      }
-    );
-
-    if (error) {
-      console.error('Vault authorization consumption failed:', {
-        message: error.message,
-        code: error.code,
-      });
-
-      res.status(503).json({
-        success: false,
-        message: 'Unable to verify Vault authorization right now.',
-      });
-
-      return false;
-    }
-
-    if (data !== true) {
-      res.status(403).json({
-        success: false,
-        message: 'Vault authorization is invalid, expired, or already used.',
-      });
-
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Vault authorization error:', error);
-
-    res.status(503).json({
-      success: false,
-      message: 'Unable to verify Vault authorization right now.',
-    });
-
-    return false;
-  }
 }
 
+/**
+ * Validate that a V2 envelope belongs to the authenticated account.
+ */
 function hasValidAccountContext(
   envelope: z.infer<typeof keyEnvelopeSchema>,
   userId: string
@@ -252,38 +188,67 @@ function hasValidAccountContext(
   });
 }
 
-function getValidatedEnvelope(
-  req: Request,
+/**
+ * Map known PostgreSQL errors to safe API responses.
+ */
+function handleVaultWriteError(
+  error: { code?: string; message?: string },
   res: Response,
-  userId: string
-): z.infer<typeof keyEnvelopeSchema> | null {
-  const result = createVaultSchema.safeParse(req.body);
-
-  if (!result.success) {
-    res.status(400).json({
+  operation: 'create' | 'record'
+): void {
+  if (error.code === '42501') {
+    res.status(403).json({
       success: false,
-      message: 'Invalid vault encryption envelope.',
+      message: 'Vault authorization is invalid, expired, or already used.',
     });
-
-    return null;
+    return;
   }
 
-      const keyEnvelope = result.data.keyEnvelope;
-
-  if (!hasValidAccountContext(keyEnvelope, userId)) {
-    res.status(400).json({
+  if (error.code === '23505') {
+    res.status(409).json({
       success: false,
-      message: 'Invalid vault account encryption context.',
+      message: operation === 'create'
+        ? 'A vault already exists for this account.'
+        : 'A vault record with this ID already exists.',
     });
-
-    return null;
+    return;
   }
 
-  return keyEnvelope;
+  if (error.code === '23503') {
+    res.status(409).json({
+      success: false,
+      message: 'Create your vault before saving records.',
+    });
+    return;
+  }
+
+  if (error.code === '22023') {
+    res.status(400).json({
+      success: false,
+      message: 'Invalid Vault authorization or encrypted payload.',
+    });
+    return;
+  }
+
+  console.error('Vault database operation failed:', {
+    message: error.message,
+    code: error.code,
+    operation,
+  });
+
+  res.status(503).json({
+    success: false,
+    message: operation === 'create'
+      ? 'Unable to create your vault right now.'
+      : 'Unable to save your vault record right now.',
+  });
 }
 
 /**
  * Create a vault for the authenticated OFA account.
+ *
+ * Authorization consumption and Vault insertion happen
+ * atomically inside one PostgreSQL function.
  */
 export async function createVault(
   req: Request,
@@ -293,66 +258,80 @@ export async function createVault(
 
   if (!userId) return;
 
-  const keyEnvelope = getValidatedEnvelope(
-    req,
-    res,
-    userId
+  const result = createVaultSchema.safeParse(req.body);
+
+  if (!result.success) {
+    res.status(400).json({
+      success: false,
+      message: 'Invalid vault encryption envelope or authorization.',
+    });
+    return;
+  }
+
+  const {
+    keyEnvelope,
+    authorizationToken,
+    credentialId,
+  } = result.data;
+
+  if (!hasValidAccountContext(keyEnvelope, userId)) {
+    res.status(400).json({
+      success: false,
+      message: 'Invalid vault account encryption context.',
+    });
+    return;
+  }
+
+  const tokenHash = hashVaultAuthorizationToken(
+    authorizationToken
   );
-
-  if (!keyEnvelope) return;
-
-  const authorized = await consumeVaultAuthorization(
-    req,
-    res,
-    userId,
-    'vault_create'
-  );
-
-  if (!authorized) return;
 
   try {
-    const { data, error } = await supabase
-      .from('ofa_vaults')
-      .insert({
-        user_id: userId,
-        key_envelope: keyEnvelope,
-      })
-      .select('created_at, updated_at')
-      .single();
+    const { data, error } = await supabase.rpc(
+      'create_ofa_vault_with_authorization',
+      {
+        p_token_hash: tokenHash,
+        p_user_id: userId,
+        p_credential_id: credentialId,
+        p_key_envelope: keyEnvelope,
+      }
+    );
 
     if (error) {
-      if (error.code === '23505') {
-        res.status(409).json({
-          success: false,
-          message: 'A vault already exists for this account.',
-        });
+      handleVaultWriteError(error, res, 'create');
+      return;
+    }
 
-        return;
-      }
-
-      console.error('Vault creation failed:', {
-        message: error.message,
-        code: error.code,
-      });
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      !('created_at' in data) ||
+      !('updated_at' in data)
+    ) {
+      console.error('Vault creation RPC returned an invalid response.');
 
       res.status(503).json({
         success: false,
-        message: 'Unable to create your vault right now.',
+        message: 'Unable to verify Vault creation.',
       });
-
       return;
     }
+
+    const timestamps = data as {
+      created_at: string;
+      updated_at: string;
+    };
 
     res.status(201).json({
       success: true,
       vault: {
         keyEnvelope,
-        createdAt: data.created_at,
-        updatedAt: data.updated_at,
+        createdAt: timestamps.created_at,
+        updatedAt: timestamps.updated_at,
       },
     });
   } catch (error) {
-    console.error('Vault creation error:', error);
+    console.error('Vault creation RPC error:', error);
 
     res.status(503).json({
       success: false,
@@ -402,10 +381,9 @@ export async function getVault(
       return;
     }
 
-    const storedEnvelope = keyEnvelopeSchema.safeParse({
-      version: data.key_envelope?.version,
-      ...data.key_envelope,
-    });
+    const storedEnvelope = keyEnvelopeSchema.safeParse(
+      data.key_envelope
+    );
 
     if (
       !storedEnvelope.success ||
@@ -444,6 +422,9 @@ export async function getVault(
  *
  * The record UUID is generated by the browser and is also
  * used as the AES-GCM additional authenticated data context.
+ *
+ * Authorization consumption and record insertion happen
+ * atomically inside one PostgreSQL function.
  */
 export async function createVaultRecord(
   req: Request,
@@ -464,71 +445,72 @@ export async function createVaultRecord(
     return;
   }
 
-  const { id, encryptedRecord } = result.data;
+  const {
+    id,
+    encryptedRecord,
+    authorizationToken,
+    credentialId,
+  } = result.data;
 
-  const authorized = await consumeVaultAuthorization(
-    req,
-    res,
-    userId,
-    'vault_write'
+  const tokenHash = hashVaultAuthorizationToken(
+    authorizationToken
   );
 
-  if (!authorized) return;
-
   try {
-    const { data, error } = await supabase
-      .from('ofa_vault_records')
-      .insert({
-        id,
-        user_id: userId,
-        encrypted_record: encryptedRecord,
-      })
-      .select('id, encrypted_record, created_at, updated_at')
-      .single();
+    const { data, error } = await supabase.rpc(
+      'create_ofa_vault_record_with_authorization',
+      {
+        p_token_hash: tokenHash,
+        p_user_id: userId,
+        p_credential_id: credentialId,
+        p_record_id: id,
+        p_encrypted_record: encryptedRecord,
+      }
+    );
 
     if (error) {
-      if (error.code === '23505') {
-        res.status(409).json({
-          success: false,
-          message: 'A vault record with this ID already exists.',
-        });
+      handleVaultWriteError(error, res, 'record');
+      return;
+    }
 
-        return;
-      }
-
-      if (error.code === '23503') {
-        res.status(409).json({
-          success: false,
-          message: 'Create your vault before saving records.',
-        });
-
-        return;
-      }
-
-      console.error('Vault record creation failed:', {
-        message: error.message,
-        code: error.code,
-      });
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      !('id' in data) ||
+      !('encrypted_record' in data) ||
+      !('created_at' in data) ||
+      !('updated_at' in data)
+    ) {
+      console.error(
+        'Vault record creation RPC returned an invalid response.'
+      );
 
       res.status(503).json({
         success: false,
-        message: 'Unable to save your vault record right now.',
+        message: 'Unable to verify Vault record creation.',
       });
 
       return;
     }
 
+    const record = data as {
+      id: string;
+      encrypted_record: z.infer<typeof encryptedVaultRecordSchema>;
+      created_at: string;
+      updated_at: string;
+    };
+
     res.status(201).json({
       success: true,
       record: {
-        id: data.id,
-        encryptedRecord: data.encrypted_record,
-        createdAt: data.created_at,
-        updatedAt: data.updated_at,
+        id: record.id,
+        encryptedRecord: record.encrypted_record,
+        createdAt: record.created_at,
+        updatedAt: record.updated_at,
       },
     });
   } catch (error) {
-    console.error('Vault record creation error:', error);
+    console.error('Vault record creation RPC error:', error);
 
     res.status(503).json({
       success: false,
