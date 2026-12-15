@@ -274,10 +274,23 @@ export async function createVault(
     credentialId,
   } = result.data;
 
-  if (!hasValidAccountContext(keyEnvelope, userId)) {
+    if (!hasValidAccountContext(keyEnvelope, userId)) {
     res.status(400).json({
       success: false,
       message: 'Invalid vault account encryption context.',
+    });
+    return;
+  }
+
+  if (
+    keyEnvelope.version === 2 &&
+    !keyEnvelope.wraps.some(
+      (wrap) => wrap.credentialId === credentialId
+    )
+  ) {
+    res.status(400).json({
+      success: false,
+      message: 'The authorizing passkey is not registered in this Vault envelope.',
     });
     return;
   }
@@ -522,8 +535,9 @@ export async function createVaultRecord(
 /**
  * List encrypted records belonging to the authenticated user.
  *
- * Returns at most 100 records per request.
- * Plaintext credentials are never handled by this endpoint.
+ * Requires a one-time vault_read authorization grant.
+ * Returns at most 100 encrypted records per request.
+ * Plaintext credentials and PRF results are never handled here.
  */
 export async function getVaultRecords(
   req: Request,
@@ -533,19 +547,39 @@ export async function getVaultRecords(
 
   if (!userId) return;
 
+  const authorizationToken = authorizationTokenSchema.safeParse(
+    req.header('x-vault-authorization')
+  );
+
+  const credentialId = credentialIdSchema.safeParse(
+    req.header('x-vault-credential-id')
+  );
+
+  if (!authorizationToken.success || !credentialId.success) {
+    res.status(401).json({
+      success: false,
+      message: 'Valid Vault passkey authorization is required.',
+    });
+
+    return;
+  }
+
   try {
-    const { data, error, count } = await supabase
-      .from('ofa_vault_records')
-      .select(
-        'id, encrypted_record, created_at, updated_at',
-        { count: 'exact' }
-      )
-      .eq('user_id', userId)
-      .order('updated_at', { ascending: false })
-      .range(0, 99);
+    const tokenHash = hashVaultAuthorizationToken(
+      authorizationToken.data
+    );
+
+    const { data, error } = await supabase.rpc(
+      'read_ofa_vault_records_with_authorization',
+      {
+        p_token_hash: tokenHash,
+        p_user_id: userId,
+        p_credential_id: credentialId.data,
+      }
+    );
 
     if (error) {
-      console.error('Vault record retrieval failed:', {
+      console.error('Vault record retrieval RPC error:', {
         message: error.message,
         code: error.code,
       });
@@ -558,18 +592,67 @@ export async function getVaultRecords(
       return;
     }
 
-    const records = (data || []).map((record) => ({
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      Array.isArray(data)
+    ) {
+      res.status(503).json({
+        success: false,
+        message: 'Invalid response from Vault storage.',
+      });
+
+      return;
+    }
+
+    const result = data as {
+      status?: string;
+      records?: Array<{
+        id: string;
+        encrypted_record: unknown;
+        created_at: string;
+        updated_at: string;
+      }>;
+      total?: number;
+      has_more?: boolean;
+    };
+
+    if (result.status !== 'authorized') {
+      res.status(401).json({
+        success: false,
+        message: 'Vault authorization is invalid or expired. Please authenticate again.',
+      });
+
+      return;
+    }
+
+    if (
+      !Array.isArray(result.records) ||
+      typeof result.total !== 'number' ||
+      typeof result.has_more !== 'boolean'
+    ) {
+      res.status(503).json({
+        success: false,
+        message: 'Invalid Vault records response.',
+      });
+
+      return;
+    }
+
+    const records = result.records.map((record) => ({
       id: record.id,
       encryptedRecord: record.encrypted_record,
       createdAt: record.created_at,
       updatedAt: record.updated_at,
     }));
 
+    res.setHeader('Cache-Control', 'no-store');
+
     res.status(200).json({
       success: true,
       records,
-      total: count ?? records.length,
-      hasMore: (count ?? records.length) > records.length,
+      total: result.total,
+      hasMore: result.has_more,
     });
   } catch (error) {
     console.error('Vault record retrieval error:', error);

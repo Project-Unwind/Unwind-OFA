@@ -98,12 +98,13 @@ const vaultPrfTestVerifySchema = z.object({
 });
 
 const vaultAccessOptionsSchema = z.object({
-  scope: z.enum(['vault_create', 'vault_write']),
+  scope: z.enum(['vault_create', 'vault_write', 'vault_read']),
+  credentialId: z.string().min(1).max(1024).optional(),
 });
 
 const vaultAccessVerifySchema = z.object({
   challengeId: z.string().uuid(),
-  scope: z.enum(['vault_create', 'vault_write']),
+  scope: z.enum(['vault_create', 'vault_write', 'vault_read']),
   response: z.record(z.string(), z.unknown()),
 });
 
@@ -4989,7 +4990,7 @@ async function vaultAccessOptions(req: Request, res: Response) {
     });
   }
 
-  const { scope } = parsed.data;
+  const { scope, credentialId } = parsed.data;
 
   try {
     const { data: user, error: userError } = await supabase
@@ -5041,14 +5042,27 @@ async function vaultAccessOptions(req: Request, res: Response) {
       });
     }
 
+    const selectedCredentials = credentialId
+      ? credentials.filter(
+          (credential) => credential.credential_id === credentialId
+        )
+      : credentials;
+
+    if (!selectedCredentials.length) {
+      return res.status(400).json({
+        success: false,
+        message: 'The selected passkey is not registered to this account.',
+      });
+    }
+
     const options = await generateAuthenticationOptions({
       rpID: webauthnConfig.rpID,
       userVerification: 'required',
       timeout: 60000,
-      allowCredentials: credentials.map((credential) => ({
-        id: credential.credential_id,
-        transports: credential.transports || [],
-      })),
+      allowCredentials: selectedCredentials.map((credential) => ({
+  id: credential.credential_id,
+  transports: credential.transports || [],
+})),
     });
 
     const expiresAt = new Date(
