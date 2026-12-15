@@ -363,6 +363,29 @@ const vaultPrfTestVerifyLimiter = rateLimit({
   },
 });
 
+// Vault access authorization rate limiters
+const vaultAccessOptionsLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many Vault authorization attempts. Please try again later.',
+  },
+});
+
+const vaultAccessVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many Vault passkey verification attempts. Please try again later.',
+  },
+});
+
 // Email change rate limiters
 const emailChangePasskeyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -424,6 +447,23 @@ router.post(
   vaultPrfTestVerifyLimiter,
   requireAuthenticatedSession,
   verifyVaultPrfTest
+);
+
+// Vault passkey access authorization
+router.post(
+  '/vault/passkey/access/options',
+  requireTrustedOrigin,
+  vaultAccessOptionsLimiter,
+  requireAuthenticatedSession,
+  vaultAccessOptions
+);
+
+router.post(
+  '/vault/passkey/access/verify',
+  requireTrustedOrigin,
+  vaultAccessVerifyLimiter,
+  requireAuthenticatedSession,
+  verifyVaultAccess
 );
 
 // Email-change passkey reauthentication
