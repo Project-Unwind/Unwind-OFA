@@ -1938,14 +1938,15 @@ async function getProfile(req: Request, res: Response) {
     }
 
     return res.status(200).json({
-      success: true,
-      profile: {
-        displayName: user.display_name,
-        email: user.email,
-        emailVerified: Boolean(user.email_verified_at),
-        createdAt: user.created_at ?? null,
-      },
-    });
+  success: true,
+  profile: {
+    accountId: userId,
+    displayName: user.display_name,
+    email: user.email,
+    emailVerified: Boolean(user.email_verified_at),
+    createdAt: user.created_at ?? null,
+  },
+});
   } catch (error) {
     console.error('Get profile error:', error);
 
