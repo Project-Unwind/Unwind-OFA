@@ -718,6 +718,35 @@ function getPasskeyWrap(
 }
 
 /**
+ * Return the stored PRF salt for a selected V2 passkey.
+ *
+ * The envelope is validated against the authenticated account
+ * before the salt is returned.
+ *
+ * The caller should clear the returned bytes after WebAuthn use.
+ */
+export function getVaultPasskeyPrfSaltV2(
+  accountId: string,
+  credentialId: string,
+  envelope: VaultKeyEnvelopeV2
+): Uint8Array {
+  const wrap = getPasskeyWrap(
+    accountId,
+    envelope,
+    credentialId
+  );
+
+  const salt = decodeBase64Url(wrap.kdf.salt);
+
+  if (salt.length !== 32) {
+    salt.fill(0);
+    throw new Error('Invalid Vault V2 PRF salt.');
+  }
+
+  return salt;
+}
+
+/**
  * Decrypt the VEK bytes using one passkey wrap.
  *
  * This helper returns temporary raw key bytes.
